@@ -71,8 +71,8 @@ export type FragileReason =
   /** Typed on a device whose agent reads fields, but no read of this one was usable — typed too fast before the next
    *  input, or the field changed under it — so the text is the keys read on a US layout, a guess on iOS (#1135). */
   | 'field-unread'
-  /** The soft keyboard may have been up around the touch and its reads could not say whether it was on a key (#1135). Replayed as
-   *  a tap: one on a key would type, which a following `replace` overwrites. */
+  /** The soft keyboard may have been up around the touch and its reads could not say whether it was on a key (#1135).
+   *  Replayed as a tap: one on a key would type before the following text step. */
   | 'keyboard-unknown'
   /** A touch made while the screen the tap before it brought was still coming (`madeMidTransition`), whose effect the
    *  app did not report: replayed, but it may now land on that screen and do what the person's did not. */
@@ -86,11 +86,15 @@ export interface CapturedStep {
   step: Step | null
   skipped?: SkipReason
   fragile?: FragileReason
+<<<<<<< Updated upstream
   /** Its screen was not compared, at the person's word: Match stopped on it as mostly different and they went on, then
    *  or in an earlier Match of the same capture (#1178). Set by the dashboard's Match; nothing here reads it. Apart from
    *  `fragile`, which holds one reason, since a step can be both. */
   notCompared?: true
   /** Typed into a field that hides its text, or one whose kind could not be read: kept out of the flow as a secret. */
+=======
+  /** A typed value kept outside the flow file as a secret. */
+>>>>>>> Stashed changes
   secret?: { value: string; known: boolean }
   /** Turned into a step that says what the person meant (`scroll { until }`). */
   auto?: true
@@ -242,37 +246,12 @@ function notInView(tree: UIElement[], ctx: MatchContext): number[] {
   return [...out].sort((a, b) => a - b)
 }
 
-/** Where typing went: the field with text focus. */
-const focusedIn = (tree: readonly UIElement[] | undefined): UIElement | undefined => tree?.find((e) => e.focused === true)
-
-/** Typed text may be written down only when the field it went into is known not to hide it — before and after. */
-function typedSecretly(ctx: MatchContext): boolean {
-  const before = focusedIn(ctx.tree)
-  if (before?.secure !== false) return true
-  if (ctx.treeAfter === undefined) return false
-  const after = focusedIn(ctx.treeAfter)
-  return after !== undefined && after.secure !== false
-}
-
-/** Whether a field hiding the text is known to (`secure: true`), rather than unknown. */
-const knownSecret = (ctx: MatchContext): boolean => focusedIn(ctx.tree)?.secure === true
-
-function typed(raw: RawStep, text: string, ctx: MatchContext): CapturedStep {
-  // A secret's value is the same guess, so it is marked too. A run with neither a value nor a tried read is one the
-  // relay never read — an agent without `field-value` — and the same guess on both
-  // platforms: the keys went through the device's IME, Gboard on Android, which composes them in its own language.
+function typed(raw: RawStep, text: string): CapturedStep {
+  // Without a field read, the keys are only a platform-dependent guess.
   const unread = raw.kind === 'text'
     && (raw.fieldRead === 'unread' || (raw.fieldRead === undefined && raw.replace !== true))
   const guess = unread ? { fragile: 'field-unread' as const } : {}
-  // Read as a password field when it was typed, or a value the person gave for one: still a secret whatever field
-  // Match finds focused, which can be another one, or a "show password" left on that reads it as plain text — the
-  // YAML would carry it.
-  const keptSecret = raw.kind === 'text' && (raw.fieldRead === 'secure' || raw.askValue === true)
-  if (keptSecret || typedSecretly(ctx)) {
-    return { raw, step: null, secret: { value: text, known: keptSecret || knownSecret(ctx) }, ...guess }
-  }
-  const replace = raw.kind === 'text' && raw.replace === true
-  return { raw, step: replace ? { type: 'inputText', text, replace: true } : { type: 'inputText', text }, ...guess }
+  return { raw, step: { type: 'inputText', text }, ...guess }
 }
 
 /**
@@ -333,9 +312,9 @@ function matchAction(raw: RawStep, ctx: MatchContext): CapturedStep {
         ...('fragile' in t ? { fragile: t.fragile } : { unnamed: { type: 'pinch', on: mid, ...pinch } }),
       }
     }
-    case 'text': return typed(raw, raw.text, ctx)
-    case 'type': return typed(raw, raw.text, ctx)
-    case 'paste': return typed(raw, raw.text, ctx)
+    case 'text': return typed(raw, raw.text)
+    case 'type': return typed(raw, raw.text)
+    case 'paste': return typed(raw, raw.text)
     case 'key': {
       const modifiers = modifierNames(raw.modifiers)
       return { raw, step: modifiers.length > 0 ? { type: 'pressKey', code: raw.code, modifiers } : { type: 'pressKey', code: raw.code } }
@@ -558,7 +537,6 @@ export function noResponseTaps(matched: readonly CapturedStep[]): NoResponseTap[
   matched.forEach((m, index) => {
     if (m.raw.kind !== 'tap' || m.step === null || m.raw.touched?.acted !== false) return
     if (m.observed && ((m.observed.appear?.length ?? 0) > 0 || (m.observed.gone?.length ?? 0) > 0)) return
-    // A typed secret has no step until `toFlowSteps` names it (CodeRabbit, #1171): it still types into what the tap focused.
     const next = matched.slice(index + 1).find((s) => s.step !== null || s.secret !== undefined)
     if (next && TYPES.has(next.raw.kind)) return
     out.push({ index, repeat: (m.raw.touched.tapCount ?? 1) >= 2 })
@@ -651,8 +629,8 @@ function insideList(before: readonly UIElement[], after: readonly UIElement[] | 
  *   bar, #1125), and the swipe could be the engine's own (straight, across the middle): a pager swiped to a page whose
  *   button every page has must stay a swipe and a tap.
  * - **A flow begins with a launch**: one is added when the range has none (`launchAdded`).
- * - **Each secret gets a name**: `PASSWORD` for a field that says it hides its text, `SECRET` for one that could not
- *   say, numbered from the second.
+ * - **A value already marked secret gets a name**: `PASSWORD` when its field was known, `SECRET` when it was not,
+ *   numbered from the second.
  */
 export function toFlowSteps(matched: readonly CapturedStep[]): CapturedFlow {
   const steps = matched.map((m) => ({ ...m }))
@@ -692,8 +670,7 @@ export function toFlowSteps(matched: readonly CapturedStep[]): CapturedFlow {
     used.set(base, n)
     const name = n === 1 ? base : `${base}_${n}`
     secrets[name] = s.secret.value
-    // A field's whole value replaces what it holds, as a written one does; typed after it, it would double up (#1135).
-    steps[i] = { ...s, step: s.raw.kind === 'text' && s.raw.replace ? { type: 'inputSecret', name, replace: true } : { type: 'inputSecret', name } }
+    steps[i] = { ...s, step: { type: 'inputSecret', name } }
   }
   // A clear-state may come before the launch; anything else means the flow already started without one.
   const lead = steps.flatMap((s) => (s.step ? [s.step] : [])).find((s) => s.type !== 'clearState')

@@ -7,6 +7,7 @@ description: "Save a test you ran in a QA Session as a reusable flow. tapflow ve
 
 Flow Capture lets you save a test you ran in a [QA Session](/testing/qa-session) as a reusable flow. A flow is a UI test written in tapflow's YAML format ([Flow reference](/automation/flows)). You can run it in CI as a regression test with `tapflow flow run` ([Run flows in CI](/automation/ci)). Capturing your steps is on by default, and each teammate can turn it off.
 
+<<<<<<< Updated upstream
 tapflow verifies each flow before you export it, in two stages: **Match** and **Verify**. Each stage resets the device the same way as `tapflow flow run` and replays your steps without an AI model.
 
 ## What the replay checks {#what-the-replay-checks}
@@ -22,6 +23,9 @@ The replay does not check:
 - **What the steps changed, when no expectation shows it.** If a flow has no expectation, or every expectation was already on screen before its tap, the replay does not confirm what the steps changed.
 
 A flow that fails Verify can still be exported with **Export anyway**.
+=======
+Save the taps, swipes and typing you did in a [QA Session](/testing/qa-session) as a [flow](/automation/flows) YAML file. CI then repeats them with `tapflow flow run`. You do not write the flow file by hand, and no AI model runs when it replays. Recording your steps is on by default, and each teammate can turn it off. Typed values, including passwords, are written into the exported YAML as plain text unless you choose **Make secret** in Edit.
+>>>>>>> Stashed changes
 
 ## How to use {#how-to-use}
 
@@ -57,7 +61,11 @@ Range shows your steps as a strip of small pictures and marks the range of steps
 - **drop first** and **drop last** remove one step from either end.
 - A step without a picture shows an icon instead: **On-screen keyboard** for a key on it, a download icon for an install. Hover over any other icon to see why there is no picture.
 
+<<<<<<< Updated upstream
 Fill in **Name**, and **Tags** if you want them (comma-separated). The file name comes from the name, as in `Sign in smoke` → `flows/sign-in-smoke.yaml`. A name with no English letters or digits, such as one written only in Korean, becomes `flows/captured-flow.yaml`.
+=======
+If you typed into a password field on the on-screen keyboard, Range shows a visible text field labeled **Input for step 7**. The app cannot read that value, so enter the text the replay should type. Text captured from your computer's keyboard is prefilled; add anything you entered on the on-screen keyboard. The value is included in exported YAML as plain text by default. Choose **Make secret** in Edit to keep it out of the file.
+>>>>>>> Stashed changes
 
 If you typed into a secure text field on the on-screen keyboard, Range asks for the value, in a field such as **Password for step 7**, because tapflow cannot read a secure text field. **Continue** stays off until you fill it in. Text you typed on your computer's keyboard is filled in for you. The value is used only for the replays in this dialog and is never saved.
 
@@ -67,9 +75,13 @@ If the first step in the range is not a launch and tapflow cannot tell whether i
 
 **Continue** resets the device and starts Match. The reset is the same one `tapflow flow run` does before a run:
 
+<<<<<<< Updated upstream
 - iOS: the app is reinstalled, the keychain, privacy permissions, clipboard and simulated location are reset for every app on the device, the keyboard goes back to its first language, and the device is turned upright.
 - Android: the app's data is cleared. On an emulator with gRPC (the usual case), the clipboard is also emptied and the device turned upright.
 - Both: a device you took offline goes back online.
+=======
+A typing step replays the captured value into the focused field with simulator or emulator keyboard events, without selecting or replacing its existing contents. This also applies to text pasted while recording: Match sends it as keyboard events, not through the clipboard. Replay currently supports printable ASCII only when the device confirms an English (US) QWERTY layout. Non-ASCII text or an unconfirmed or different layout stops with an error before any key is sent; it is not pasted or set directly as a fallback. Korean, Caps Lock, the on-screen keyboard and Backspace are still captured as text, but a value read from the field is exported without `replace: true`. If the app starts with text already in that field, the replay appends the captured value. If you typed into a field that was focused before the part began, the replay taps that field first, and the tap goes into the flow.
+>>>>>>> Stashed changes
 
 ### 4. Match: replay and find selectors {#match}
 
@@ -106,7 +118,11 @@ Badges flag steps that need a look:
 
 Keys tapped on the on-screen keyboard become one typing step for the field. A Done or Search key that closed the keyboard becomes an `imeAction` step.
 
+<<<<<<< Updated upstream
 A typing step into a secure text field keeps only a secret's name. Check the other typing steps for values that must not go into the file ([Secrets](#secrets)).
+=======
+Typed text, including text from a password field, is written into the flow file as plain text by default. To keep a value out of the file, open its typing step and press **Make secret**; the YAML then keeps only a name such as `SECRET`, and Match and Verify use the value held in the dialog. **Keep as text** puts the value back into the YAML. Treat exported files as credentials when they contain passwords: store them securely and do not commit them unless that is intentional. Open a secret step's card with its expand button to rename it; a name uses letters, digits and `_` and does not start with a digit. Renaming a secret to a name another secret has joins the two only when their values are the same, as with a password and its confirmation; with different values the rename is refused. To pass a named secret when the flow runs, see [Secrets](/automation/flows#secrets).
+>>>>>>> Stashed changes
 
 **Add expectations.** A recording keeps your taps, but not the result you looked at after each one. Without an expectation, Verify does not check what a step changed ([What the replay checks](#what-the-replay-checks)). To add one, select a tap step and switch to **After this tap**, which shows the screen right after the tap. Click an element on it, such as a total or a count, and choose **Add**. The element appears under **Expected** on the card and goes into the file as an `assertVisible` step right after the tap, matching its whole label (`exact: true`). An input field, the on-screen keyboard, an element without text, and text that holds a secret's value cannot be added. An element that was already on screen before the tap, or a time or date, can be added with a warning. Click a chip to see its element on the screen, or × to remove it.
 
@@ -192,6 +208,7 @@ Where no selector can be found, a tap replays at its recorded point and is marke
 
 ## Limits {#limits}
 
+<<<<<<< Updated upstream
 - Every role can use Flow Capture, Viewer included.
 - Captured steps are kept only in the relay's memory (the relay is the tapflow server that serves the dashboard), never on disk or in a log. Only you can read yours, from your own browser.
 - Captured steps last only while you hold the device. They are cleared when the device shuts down or restarts, when you leave the session and the device shuts down, when the time the device [waits for you](/testing/qa-session#return-to-a-session) runs out, when you turn off **Capture my steps**, when you are removed from the team, and when anyone else uses the device: a teammate who takes it over, an AI agent, or a `tapflow flow run`, including your own.
@@ -208,6 +225,17 @@ To capture your steps, tapflow needs to know where each touch landed and what ea
 - **iOS, which app received a touch.** While your steps are captured, tapflow reads which app and window received each touch: the path of the app's program and the class name of the window, and nothing the app shows or holds. This stays in memory for about 10 seconds and is dropped when capturing stops. Only where the touch went down (the app, the home screen, a system screen, a prompt, or another app's identifier) is sent on to the relay.
 - **iOS, what a tap touched.** When you boot a device while your steps are captured, tapflow turns on the simulator's app accessibility setting (`ApplicationAccessibilityEnabled`) so the app can report what each tap touched. The name and identifier of what a tap touched, never what a field holds, pass through a temporary file that only the macOS account running tapflow can read. The file is deleted once read, and the name and identifier are kept with the step. tapflow turns the setting back off by the device's next boot without capturing. A simulator that already had it on is left alone. An app already running at boot is covered from its next launch. Turning off **Capture my steps** during a session leaves the setting on until that next boot.
 - **Android, what a tap touched.** When you boot a device while your steps are captured, tapflow records the name and identifier of what each tap touched, with no field contents and no password. Other tools cannot connect to the emulator until it boots without capturing ([Limits](#limits)).
+=======
+- A capture lives only in the relay's memory and is never written to disk or a log. Only the person who made it can read it, from their own browser.
+- A capture lasts as long as the session. It is cleared when the device is shut down or restarted, when you leave the session and the device shuts down, when you turn off **Capture my steps**, or when an MCP client takes over the device.
+- A session keeps about 20,000 inputs (about 4 MB). Past that, the points in the middle of drags go first, then the oldest steps. App launches, installs and clears are never dropped.
+- Match and Verify reset the device before they replay. On iOS that resets the keychain, privacy permissions, clipboard and location of every app on the device, so do not use one whose other apps must stay signed in.
+- On iOS, the field's value and the on-screen keyboard's position are read from inside the app under test, so the app does not slow down. A field inside a web page (WebView) cannot be read; Capture uses the recorded keys as a text guess and marks the step **fragile**. The value read passes through a file in the Mac's temporary folder that only the agent's user can read, and the agent deletes it as soon as it has read it, or within a few seconds when it arrives too late to be read.
+- On iOS, when a person whose steps are recorded boots a device, the simulator's app accessibility setting (`ApplicationAccessibilityEnabled`) is turned on: the app needs it to say what each tap touched. The name and identifier of what a tap touched (never what a field holds) pass through a file in the simulator's temporary folder that only the agent's user can read, deleted when the agent reads it, and are kept in the capture beside the step. The setting's previous value is kept on the Mac and put back at the next boot that is not recorded, or before the device shuts down; if the agent stopped first, when it next starts while the device is running, otherwise at the device's next boot. A simulator that already had it on is left alone. The setting takes effect when an app launches, so an app already running at the boot gets it from its next launch, and turning off **Capture my steps** during a session leaves it on until the next boot.
+- A hand-authored flow step that uses `replace: true` needs Android 13 or later. Flow Capture does not add `replace: true`; its typing steps append to the focused field. `imeAction` needs Android 11 or later. See [Flows](/automation/flows).
+- An element covered by an overlay with no accessibility information is invisible when the device judges where a touch lands. Suspect one when Verify says a touch changed nothing. See [Where a touch lands](/automation/flows#where-a-touch-lands).
+- Every role can use it, Viewer included.
+>>>>>>> Stashed changes
 
 ## Troubleshooting {#troubleshooting}
 

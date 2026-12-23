@@ -200,7 +200,7 @@ describe('segment: a recording as the actions a person took', () => {
     })
 
     // #1140: a password on the soft keyboard was dropped as keys, and the flow had no password step.
-    it('makes a password typed on the soft keyboard one secret step whose value is asked, with nothing to start from after a soft key', () => {
+    it('makes a password typed on the soft keyboard one text step whose value is asked, with nothing to start from after a soft key', () => {
       const pw = { ...email, identifier: 'form.password', secure: true }
       const r = new Rec().launch()
       r.entries.push({ at: r.t + 20, kind: 'keyboard', requestedAt: r.t, keyboard: { shown: true, rect: { x: 0, y: 0.6, width: 1, height: 0.4 } }, settled: true })
@@ -220,7 +220,7 @@ describe('segment: a recording as the actions a person took', () => {
 
     // iOS E2E: typed on the soft keyboard, deleted, tapped the field, typed again on the computer's keyboard. Replayed
     // as two steps, the asked value and the later keys were typed one after the other.
-    it('makes a password field typed into again one asked secret where the typing ended, starting from the later keys', () => {
+    it('makes a password field typed into again one asked text value where the typing ended, starting from the later keys', () => {
       const pw = { ...email, identifier: 'form.password', secure: true }
       const up = { shown: true as const, rect: { x: 0, y: 0.6, width: 1, height: 0.4 } }
       const r = new Rec().launch()
@@ -1211,21 +1211,18 @@ describe('matchStep', () => {
     })
 
     it.each([
-      ['a field that hides its text', { focused: true, secure: true }, true],
-      ['a field that cannot say', { focused: true }, false],
-    ] as const)('keeps it out of the flow for %s', (_, over, known) => {
-      const m = matchStep(text!, ctxOf([field(over)]))
-      expect(m.step).toBeNull()
-      expect(m.secret).toEqual({ value: 'hunter', known })
+      ['a field that hides its text', { focused: true, secure: true }],
+      ['a field that cannot say', { focused: true }],
+    ] as const)('writes the literal text for %s', (_, over) => {
+      expect(matchStep(text!, ctxOf([field(over)])).step).toEqual({ type: 'inputText', text: 'hunter' })
     })
 
-    it('writes a field\'s read value as replacing it, and marks a guess where a read was tried and failed', () => {
+    it('omits replace even when the capture read the whole field, and marks a guess when a read failed', () => {
       const typed = (over: Partial<Extract<RawStep, { kind: 'text' }>>) => ({ ...text!, ...over }) as RawStep
       const plain = ctxOf([field({ focused: true, secure: false })])
-      expect(matchStep(typed({ text: '안녕', replace: true }), plain)).toEqual({ raw: expect.anything(), step: { type: 'inputText', text: '안녕', replace: true } })
+      expect(matchStep(typed({ text: '안녕', replace: true }), plain).step).toEqual({ type: 'inputText', text: '안녕' })
       expect(matchStep(typed({ fieldRead: 'unread' }), plain)).toMatchObject({ step: { type: 'inputText', text: 'hunter' }, fragile: 'field-unread' })
-      // A secret's value is the same guess, so it is marked too; a secure field was never going to be read.
-      expect(matchStep(typed({ fieldRead: 'unread' }), ctxOf([field({ focused: true, secure: true })]))).toMatchObject({ step: null, fragile: 'field-unread' })
+      expect(matchStep(typed({ fieldRead: 'unread' }), ctxOf([field({ focused: true, secure: true })]))).toMatchObject({ step: { type: 'inputText', text: 'hunter' }, fragile: 'field-unread' })
       expect(matchStep(typed({ fieldRead: 'secure' }), ctxOf([field({ focused: true, secure: true })])).fragile).toBeUndefined()
     })
 
@@ -1240,20 +1237,30 @@ describe('matchStep', () => {
       expect(matchStep({ ...text!, fieldRead: 'secure' } as RawStep, ctxOf([field({ focused: true, secure: true })], { platform: 'ios' })).fragile).toBeUndefined()
     })
 
-    // Review of #1143: Match can find another field focused than the one typed into, and a plain one wrote the guess
-    // into the file.
-    it('keeps a run read as a password field a secret, whatever field Match finds focused', () => {
+    it('writes a run read as a password field literally, whatever field Match finds focused', () => {
       const plain = ctxOf([field({ focused: true, secure: false })])
-      expect(matchStep({ ...text!, fieldRead: 'secure' } as RawStep, plain)).toMatchObject({ step: null, secret: { value: 'hunter', known: true } })
+      expect(matchStep({ ...text!, fieldRead: 'secure' } as RawStep, plain).step).toEqual({ type: 'inputText', text: 'hunter' })
     })
 
-    it('keeps it out when no field has focus', () => {
-      expect(matchStep(text!, ctxOf([field({ secure: false })])).secret).toBeDefined()
+    it('writes it literally when no field has focus', () => {
+      expect(matchStep(text!, ctxOf([field({ secure: false })])).step).toEqual({ type: 'inputText', text: 'hunter' })
     })
 
-    it('keeps it out when focus is in a secret field after it', () => {
+    it('writes it literally when focus moves to a secure field after it', () => {
       const after = [SCREEN, field({ focused: true, secure: true })]
-      expect(matchStep(text!, ctxOf([field({ focused: true, secure: false })], { treeAfter: after })).secret).toBeDefined()
+      expect(matchStep(text!, ctxOf([field({ focused: true, secure: false })], { treeAfter: after })).step).toEqual({ type: 'inputText', text: 'hunter' })
+    })
+
+    it('writes a secure value through YAML as literal text without replace', () => {
+      const raw = { ...text!, text: 'hunter', replace: true, fieldRead: 'secure' } as RawStep
+      const steps = flowSteps(toFlowSteps([matchStep(raw, ctxOf([field({ focused: true, secure: true })]))]), { appId: 'com.example' })
+      const flow = { name: 'Sign in', appId: 'com.example', steps }
+      expect(steps).toEqual([
+        { type: 'clearState' },
+        { type: 'launchApp' },
+        { type: 'inputText', text: 'hunter' },
+      ])
+      expect(parseFlow(flowToYaml(flow), 'captured.yaml').steps).toEqual(steps)
     })
 
     // Android sets a field's text since #1135, so a paste of any text replays as typed, as on iOS.
@@ -1308,11 +1315,10 @@ describe('matchStep: the soft keyboard (#1135)', () => {
     expect(matchStep(step({ kind: 'keyboardKey', point: [0.5, 0.8] }), ctxOf([]))).toMatchObject({ step: null, skipped: 'keyboard-key' })
   })
 
-  // Review: a "show password" left on reads the field as plain text at replay; the asked value must stay out of YAML.
-  it('keeps a password the person gave a secret though the replayed field reads as plain text', () => {
+  it('writes a password the person gave as literal text even if the replayed field reads as plain text', () => {
     const plain = el({ role: 'input', secure: false, focused: true, identifier: 'form.password' })
     const asked = step({ kind: 'text', text: 's3cret', replace: true, fieldRead: 'secure', askValue: true })
-    expect(matchStep(asked, ctxOf([plain], { treeAfter: [SCREEN, plain] }))).toMatchObject({ step: null, secret: { value: 's3cret', known: true } })
+    expect(matchStep(asked, ctxOf([plain], { treeAfter: [SCREEN, plain] })).step).toEqual({ type: 'inputText', text: 's3cret' })
   })
 
   it('says the action key as imeAction', () => {
@@ -1611,21 +1617,30 @@ describe('toFlowSteps', () => {
     expect(flowSteps(withLaunch).map((s) => s.type)).toEqual(['clearState', 'launchApp', 'tapPoint'])
   })
 
-  it('keeps a secret that replaces a field read whole as replacing it', () => {
+  it('writes every captured typed value as text without replacing the field', () => {
     const [typed] = new Rec().type('pw').steps()
     const raw = { ...typed!, kind: 'text', text: 'pw', replace: true } as RawStep
-    const flow = toFlowSteps([{ raw, step: null, secret: { value: 'pw', known: true } }])
-    expect(flow.steps[0]!.step).toEqual({ type: 'inputSecret', name: 'PASSWORD', replace: true })
+    const flow = toFlowSteps([matchStep(raw, ctxOf([el({ role: 'input', focused: true, secure: true })]))])
+    expect(flow.steps[0]!.step).toEqual({ type: 'inputText', text: 'pw' })
+    expect(flow.secrets).toEqual({})
   })
 
-  it('names each secret, and hands its value to the dialog only', () => {
+  it('writes a marked secret without replacing the field, even when capture read its whole value', () => {
+    const [typed] = new Rec().type('pw').steps()
+    const raw = { ...typed!, kind: 'text', text: 'pw', replace: true } as RawStep
+    const matched = matchStep(raw, ctxOf([el({ role: 'input', focused: true, secure: true })]))
+    const flow = toFlowSteps([{ ...matched, secret: { value: 'pw', known: true } }])
+    expect(flow.steps[0]!.step).toEqual({ type: 'inputSecret', name: 'PASSWORD' })
+  })
+
+  it('does not make automatic secrets for secure or unknown fields', () => {
     const field = (secure?: boolean) => el({ role: 'input', focused: true, ...(secure === undefined ? {} : { secure }), frame: { x: 0, y: 0.3, width: 1, height: 0.1 } })
     const [a, , b, , c] = new Rec().type('one').key('Tab').type('two').key('Tab').type('three').steps()
     const flow = toFlowSteps([matchStep(a!, ctxOf([field(true)])), matchStep(b!, ctxOf([field(true)])), matchStep(c!, ctxOf([field()]))])
     expect(flow.steps.map((s) => s.step)).toEqual([
-      { type: 'inputSecret', name: 'PASSWORD' }, { type: 'inputSecret', name: 'PASSWORD_2' }, { type: 'inputSecret', name: 'SECRET' },
+      { type: 'inputText', text: 'one' }, { type: 'inputText', text: 'two' }, { type: 'inputText', text: 'three' },
     ])
-    expect(flow.secrets).toEqual({ PASSWORD: 'one', PASSWORD_2: 'two', SECRET: 'three' })
+    expect(flow.secrets).toEqual({})
   })
 })
 

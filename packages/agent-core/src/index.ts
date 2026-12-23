@@ -33,6 +33,15 @@ export {
 export type { AudioFormat, AudioFrame, AudioSampleFormat, AudioChannels } from './types.js'
 export type { DeviceAgent, DeviceAgentConstructor } from './DeviceAgent.js'
 export { hasNetworkControl } from './NetworkControlCapability.js'
+export { hasEnvironmentControl } from './EnvironmentCapability.js'
+export type {
+  ColorFilterName,
+  IOSTextSize,
+  NetworkProfile,
+  DeviceEnvironmentSettings,
+  DeviceEnvironmentResult,
+  EnvironmentCapability,
+} from './EnvironmentCapability.js'
 export { isPosturable } from './PosturableCapability.js'
 export type { DevicePosture, PosturableAgent } from './PosturableCapability.js'
 export type {

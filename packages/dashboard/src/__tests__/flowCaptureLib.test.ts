@@ -18,6 +18,15 @@ const captured: CapturedFlow = {
     step(null, { skipped: 'network' }),
   ],
 }
+const plaintextCaptured: CapturedFlow = {
+  launchAdded: true,
+  secrets: {},
+  steps: [
+    step({ type: 'tapOn', selector: { text: 'Sign in' } }),
+    step({ type: 'inputText', text: 'user@example.com' }),
+    step({ type: 'inputText', text: 'hunter2' }),
+  ],
+}
 
 describe('the dialog\'s states', () => {
   it('goes Range → Match → Edit → Verify, keeps it all on the way back, and drops it on a new replay', () => {
@@ -197,13 +206,20 @@ describe('what Edit makes of the flow', () => {
     expect(edited.secrets).toEqual({ LOGIN_PASSWORD: 'hunter2' })
   })
 
-  it('writes a file that starts from a cleared app and reads back with its appId', () => {
-    const flow = flowOf(state, 'com.example.app')!
+  it('writes captured passwords as literal text and reads the same steps back', () => {
+    const flow = flowOf({ ...state, captured: plaintextCaptured, removed: [], renamed: {} }, 'com.example.app')!
     expect(flow).toMatchObject({ name: 'Sign in', appId: 'com.example.app', tags: ['smoke', 'login'] })
-    expect(flow.steps.map((s) => s.type)).toEqual(['clearState', 'launchApp', 'tapOn', 'inputSecret'])
+    expect(flow.steps).toEqual([
+      { type: 'clearState' },
+      { type: 'launchApp' },
+      { type: 'tapOn', selector: { text: 'Sign in' } },
+      { type: 'inputText', text: 'user@example.com' },
+      { type: 'inputText', text: 'hunter2' },
+    ])
     const yaml = yamlOf(flow)
     expect(parseFlow(yaml, 'x.yaml').steps).toEqual(flow.steps)
-    expect(yaml).not.toContain('hunter2')
+    expect(yaml).toContain('inputText: hunter2')
+    expect(yaml).not.toContain('replace:')
   })
 
   it('without a bundle id, clears nothing and names no app', () => {

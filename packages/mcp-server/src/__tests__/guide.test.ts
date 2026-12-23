@@ -48,7 +48,8 @@ describe('agent guide', () => {
     // 15,719 when MCP Flow Capture (L6a) came, 31 short of two tools. Its tools stay listed in every session rather than
     // appearing once a capture opens (`tools/list_changed`): as of 2026-11-26, Codex has that behind a flag that is off
     // and Cursor does not act on it reliably, so a capture opened there would have nothing to call. They cost 1,533 bytes.
-    expect(listBytes + INSTRUCTIONS.length).toBeLessThanOrEqual(17_300)
+    // +qa_toolkit (~1.2 KB) consolidates audit_a11y, list_personas, mission_brief, and crawl_app into one tool.
+    expect(listBytes + INSTRUCTIONS.length).toBeLessThanOrEqual(18_600)
   })
 
   it('returns the testing guide only when asked, and keeps it bounded', async () => {

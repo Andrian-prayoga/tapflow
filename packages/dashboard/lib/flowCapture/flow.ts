@@ -4,6 +4,12 @@ import {
 } from '@tapflowio/flow-runner/browser'
 import type { CaptureState } from './machine'
 
+function withoutReplace(s: CapturedStep): CapturedStep {
+  if (s.step?.type === 'inputText') return { ...s, step: { type: 'inputText', text: s.step.text } }
+  if (s.step?.type === 'inputSecret') return { ...s, step: { type: 'inputSecret', name: s.step.name } }
+  return s
+}
+
 /** The captured flow as Edit left it: typed text made a secret, each touch followed by what the person expects it to
  *  bring, removed steps gone (with what was expected of them), renamed secrets renamed, values of unused secrets dropped. */
 export function editedCapture(state: Pick<CaptureState, 'captured' | 'removed' | 'renamed' | 'made' | 'expected'>): CapturedFlow | null {
@@ -24,10 +30,14 @@ export function editedCapture(state: Pick<CaptureState, 'captured' | 'removed' |
       if (removed.includes(i)) return []
       const name = made[i]
       // Its value goes where a password's does: verified with in the dialog, never written to the file.
+<<<<<<< Updated upstream
       // Then said without a name holding a secret (#1248's follow-up): a value made a secret here can be one Match
       // named a tap by. Unchanged steps stay the same objects, which `withEffects` pairs Match's look by.
       const step = withoutSecretNames(name !== undefined && s.step?.type === 'inputText' ? asSecret(s, name) : s, hidden)
       if (s.step?.type === 'launchApp' && step.step === null) launchWithheld = true
+=======
+      const step = withoutReplace(name !== undefined && s.step?.type === 'inputText' ? asSecret(s, name) : s)
+>>>>>>> Stashed changes
       const checks = (expected[i] ?? []).filter(shows).map((selector): CapturedStep => ({ raw: s.raw, step: { type: 'assertVisible', selector } }))
       return [step, ...checks]
     })
@@ -68,7 +78,7 @@ export function holdsSecret(sel: Selector, values: readonly string[]): boolean {
 /** A typed step made the secret `name` (1b-3c): what Edit draws and what the file gets. */
 export function asSecret(step: CapturedStep, name: string): CapturedStep {
   if (step.step?.type !== 'inputText') return step
-  return { ...step, step: step.step.replace ? { type: 'inputSecret', name, replace: true } : { type: 'inputSecret', name } }
+  return { ...step, step: { type: 'inputSecret', name } }
 }
 
 /** Renaming the secret now called `current` to a name another secret has: `'joins'` when the two values are the same,

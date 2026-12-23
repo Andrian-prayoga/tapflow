@@ -36,6 +36,12 @@
       "import": "./dist/browser.js",
       "default": "./dist/browser.js"
     },
+    "./qa": {
+      "types": "./dist/qa/index.d.ts",
+      "source": "./src/qa/index.ts",
+      "import": "./dist/qa/index.js",
+      "default": "./dist/qa/index.js"
+    },
     "./schema/tapflow-flow.schema.json": "./schema/tapflow-flow.schema.json"
   },
   "files": [

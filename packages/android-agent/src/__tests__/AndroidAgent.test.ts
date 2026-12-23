@@ -3232,106 +3232,108 @@ describe('AndroidAgent', () => {
     })
 
     describe('input — type', () => {
-      it('routes input:type to adb.inputText and acks only after it completes', async () => {
-        // gate inputText so we can prove the ack is not sent until it resolves
-        let resolveInput!: () => void
-        const spy = vi.spyOn(adb, 'inputText').mockReturnValue(new Promise<void>((r) => { resolveInput = r }))
+      function useKeyboard(layout = 'English (US) (QWERTY)') {
+        const read = vi.spyOn(adb, 'readFocused').mockResolvedValue({ identifier: 'form.email', language: layout })
+        const sendKey = vi.fn().mockResolvedValue(undefined)
+        getState().grpcClient = { isReady: vi.fn(() => true), sendKey, close: vi.fn() }
+        return { read, sendKey }
+      }
+
+      it('sends keyboard events in order and acks only after they complete', async () => {
+        let resolveFirst!: () => void
+        const { read, sendKey } = useKeyboard()
+        sendKey.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveFirst = resolve }))
+        const setFocusedText = vi.spyOn(adb, 'setFocusedText')
+        const inputText = vi.spyOn(adb, 'inputText')
+        const sendKeyEvent = vi.spyOn(adb, 'sendKeyEvent')
         const ack = waitForType(browser, 'input:type-done')
-        inject({ type: 'input:type', requestId: 'rq-in2', payload: { text: 'hello' } })
-        await vi.waitFor(() => expect(spy).toHaveBeenCalledWith('emulator-5554', 'hello'), { timeout: 500 })
-        // ack must NOT have fired while inputText is still pending
+        inject({ type: 'input:type', requestId: 'rq-in2', payload: { text: 'aB!' } })
+        await vi.waitFor(() => expect(sendKey).toHaveBeenCalledTimes(1), { timeout: 500 })
         let acked = false
         void ack.then(() => { acked = true })
-        await new Promise((r) => setTimeout(r, 50))
         expect(acked).toBe(false)
-        resolveInput()
-        expect((await ack).sessionId).toBe(agent.sessionId)
+        resolveFirst()
+        expect((await ack).requestId).toBe('rq-in2')
+        expect(read).toHaveBeenCalledWith('emulator-5554')
+        expect(sendKey.mock.calls).toEqual([[{ key: 'a' }], [{ key: 'B' }], [{ key: '!' }]])
+        expect(setFocusedText).not.toHaveBeenCalled()
+        expect(inputText).not.toHaveBeenCalled()
+        expect(sendKeyEvent).not.toHaveBeenCalled()
       })
 
-      // Empty text is a successful no-op on both platforms, and the flow schema and MCP `type_text`
-      // both accept `""`. Answering an error for it would trade this change's real fix — "dispatched
-      // nothing while claiming otherwise" — for a false failure.
-      it('acks input:type-done for empty text without touching adb', async () => {
-        const inputText = vi.spyOn(adb, 'inputText')
+      it('acks empty text without reading the layout or sending input', async () => {
+        const read = vi.spyOn(adb, 'readFocused')
+        const sendKeyEvent = vi.spyOn(adb, 'sendKeyEvent')
         const ack = waitForType(browser, 'input:type-done')
         inject({ type: 'input:type', requestId: 'rq-in3', payload: { text: '' } })
-        // The correlator on the success half. All three `input:type-*` producers here took a literal in the
-        // mutation round without a single test noticing — and the two client tests that echo it echo it
-        // *correctly*, so a predicate that stopped checking would have matched either way.
         expect((await ack).requestId).toBe('rq-in3')
-        expect(inputText).not.toHaveBeenCalled()
+        expect(read).not.toHaveBeenCalled()
+        expect(sendKeyEvent).not.toHaveBeenCalled()
       })
 
-      it('acks input:type-error when the text is rejected', async () => {
-        vi.spyOn(adb, 'setFocusedText').mockResolvedValue('no-focus')
-        vi.spyOn(adb, 'inputText').mockRejectedValue(new Error('ASCII only'))
+      it('rejects unsupported text before reading the field or sending any key', async () => {
+        const read = vi.spyOn(adb, 'readFocused')
+        const sendKey = vi.fn()
+        getState().grpcClient = { isReady: vi.fn(() => true), sendKey, close: vi.fn() }
         const ack = waitForType(browser, 'input:type-error')
-        inject({ type: 'input:type', requestId: 'rq-in4', payload: { text: 'hi' } })
+        inject({ type: 'input:type', requestId: 'rq-in4', payload: { text: '비밀' } })
         const err = await ack
-        expect(err.message).toBe('ASCII only')
-        expect(err.requestId).toBe('rq-in4')
-      })
-    })
-
-    // #1135: the text is set at the focused field's caret, so it lands as written whatever Gboard's language is.
-    describe('input — type, set into the focused field', () => {
-      it('sets the text and does not type it through the keyboard', async () => {
-        const set = vi.spyOn(adb, 'setFocusedText').mockResolvedValue('ok')
-        const inputText = vi.spyOn(adb, 'inputText')
-        const ack = waitForType(browser, 'input:type-done')
-        inject({ type: 'input:type', requestId: 'rq-st1', payload: { text: '안녕a' } })
-        expect((await ack).requestId).toBe('rq-st1')
-        expect(set).toHaveBeenCalledWith('emulator-5554', '안녕a')
-        expect(inputText).not.toHaveBeenCalled()
-      })
-
-      it('passes a field that changed the text as it took it', async () => {
-        vi.spyOn(adb, 'setFocusedText').mockResolvedValue('transformed')
-        const inputText = vi.spyOn(adb, 'inputText')
-        inject({ type: 'input:type', requestId: 'rq-st2', payload: { text: '12345' } })
-        expect((await waitForType(browser, 'input:type-done')).requestId).toBe('rq-st2')
-        expect(inputText).not.toHaveBeenCalled()
-      })
-
-      it.each(['refused', 'rejected'] as const)('fails a field that %s the text, without naming it', async (result) => {
-        vi.spyOn(adb, 'setFocusedText').mockResolvedValue(result)
-        const inputText = vi.spyOn(adb, 'inputText')
-        inject({ type: 'input:type', requestId: 'rq-st3', payload: { text: 'hunter2' } })
-        const err = await waitForType(browser, 'input:type-error')
-        expect(err.message).toMatch(/did not take the text/)
-        expect(err.message).not.toContain('hunter2')
-        expect(inputText).not.toHaveBeenCalled()
-      })
-
-      it.each(['no-focus', 'unavailable'] as const)(
-        'types ASCII with adb input text when the set gave %s',
-        async (result) => {
-          vi.spyOn(adb, 'setFocusedText').mockResolvedValue(result)
-          const inputText = vi.spyOn(adb, 'inputText').mockResolvedValue(undefined)
-          inject({ type: 'input:type', requestId: 'rq-st4', payload: { text: 'abc' } })
-          expect((await waitForType(browser, 'input:type-done')).requestId).toBe('rq-st4')
-          expect(inputText).toHaveBeenCalledWith('emulator-5554', 'abc')
-        },
-      )
-
-      // A password the jar would not append to never reaches argv, and a jar that errored is not guessed around.
-      it.each(['cannot-append-secure', 'failed'] as const)('fails on %s rather than typing it with adb input text', async (result) => {
-        vi.spyOn(adb, 'setFocusedText').mockResolvedValue(result)
-        const inputText = vi.spyOn(adb, 'inputText')
-        inject({ type: 'input:type', requestId: 'rq-st6', payload: { text: 'hunter2' } })
-        const err = await waitForType(browser, 'input:type-error')
-        expect(err.message).not.toContain('hunter2')
-        expect(inputText).not.toHaveBeenCalled()
-      })
-
-      it('fails text other than ASCII with no field to set it in, without naming it', async () => {
-        vi.spyOn(adb, 'setFocusedText').mockResolvedValue('no-focus')
-        const inputText = vi.spyOn(adb, 'inputText')
-        inject({ type: 'input:type', requestId: 'rq-st5', payload: { text: '비밀' } })
-        const err = await waitForType(browser, 'input:type-error')
-        expect(err.message).toMatch(/No text field has focus/)
+        expect(err.message).toMatch(/printable ASCII/)
         expect(err.message).not.toContain('비밀')
+        expect(err.requestId).toBe('rq-in4')
+        expect(read).not.toHaveBeenCalled()
+        expect(sendKey).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['non-US layout', { identifier: 'field', language: '한국어 (두벌식)' }],
+        ['unknown layout', null],
+      ])('rejects %s before dispatch', async (_label, readResult) => {
+        const read = vi.spyOn(adb, 'readFocused').mockResolvedValue(readResult)
+        const sendKey = vi.fn()
+        getState().grpcClient = { isReady: vi.fn(() => true), sendKey, close: vi.fn() }
+        const ack = waitForType(browser, 'input:type-error')
+        inject({ type: 'input:type', requestId: 'rq-in5', payload: { text: 'hello' } })
+        const err = await ack
+        expect(err.message).toMatch(/English \(US\) QWERTY/)
+        expect(read).toHaveBeenCalledWith('emulator-5554')
+        expect(sendKey).not.toHaveBeenCalled()
+      })
+
+      it('fails when the emulator gRPC keyboard channel is unavailable', async () => {
+        getState().grpcClient = null
+        const read = vi.spyOn(adb, 'readFocused')
+        const ack = waitForType(browser, 'input:type-error')
+        inject({ type: 'input:type', requestId: 'rq-in6', payload: { text: 'hello' } })
+        const err = await ack
+        expect(err.message).toMatch(/gRPC keyboard channel/)
+        expect(read).not.toHaveBeenCalled()
+      })
+
+      it('does not send a key through a closed gRPC keyboard channel', async () => {
+        const read = vi.spyOn(adb, 'readFocused')
+        const sendKey = vi.fn()
+        getState().grpcClient = { isReady: vi.fn(() => false), sendKey, close: vi.fn() }
+        const ack = waitForType(browser, 'input:type-error')
+        inject({ type: 'input:type', requestId: 'rq-in6-closed', payload: { text: 'hello' } })
+        const err = await ack
+        expect(err.message).toMatch(/gRPC keyboard channel/)
+        expect(read).not.toHaveBeenCalled()
+        expect(sendKey).not.toHaveBeenCalled()
+      })
+
+      it('fails when gRPC refuses a key without falling back to text injection', async () => {
+        const { sendKey } = useKeyboard()
+        sendKey.mockRejectedValueOnce(new Error('unavailable'))
+        const inputText = vi.spyOn(adb, 'inputText')
+        const setFocusedText = vi.spyOn(adb, 'setFocusedText')
+        const ack = waitForType(browser, 'input:type-error')
+        inject({ type: 'input:type', requestId: 'rq-in7', payload: { text: 'hunter2' } })
+        const err = await ack
+        expect(err.message).not.toContain('hunter2')
         expect(inputText).not.toHaveBeenCalled()
+        expect(setFocusedText).not.toHaveBeenCalled()
+        expect(err.requestId).toBe('rq-in7')
       })
     })
 

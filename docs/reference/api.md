@@ -990,6 +990,11 @@ Body (JSON):
   flowCapture  boolean  required
 ```
 
+<<<<<<< Updated upstream
+=======
+When `flowCapture` is `true`, the relay remembers the taps, swipes and typing this user does in the dashboard, in memory, for the length of the session. It also reads the text field being typed into, its whole contents, so the steps say what was typed, and where the on-screen keyboard is, so a tap on a key is not taken for a tap on the app. On iOS both are read from inside the app under test. A field the app marks as a password is never read, but its typed keys and pasted text remain in memory. For a password typed on the on-screen keyboard, the user supplies its value before Match. Flow Capture exports typed values, including passwords, as literal text in the YAML by default. **Make secret** in Edit is an explicit opt-in to storing only a secret name instead. A password shown as plain text, as after tapping a show-password button, is an ordinary field: its value is read and exported as text. A field whose value cannot be read is recorded from the keys on a US keyboard, which may differ from what the device typed, and Capture flow marks the step **fragile**. It is `true` by default. Setting it to `false` also discards what was already remembered.
+
+>>>>>>> Stashed changes
 **Response `200`**
 
 ```json

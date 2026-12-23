@@ -41,11 +41,12 @@ export type Step =
   /** `tapOn: [x, y]` — a point, for a screen whose tree names nothing there. The last resort: it waits for nothing and
    *  lands wherever the layout puts that point. Its own type so every reader of `selector` stays one. */
   | { type: 'tapPoint'; at: [number, number]; expect?: StepExpect }
-  /** `replace`: what the field holds is replaced, not added to — the field is selected first. What Flow Capture writes
-   *  when it read the field's value (#1135). Android selects with Ctrl+A, which it takes from Android 13. */
+  /** `replace`: what the field holds is replaced, not added to — the field is selected first. Only hand-authored flows
+   *  use this; Flow Capture always types the captured text directly. Android selects with Ctrl+A, which it takes from
+   *  Android 13. */
   | { type: 'inputText'; text: string; replace?: true }
   /** `inputText: { secret: NAME }` — the value is given to the run, never written in the flow, and never logged. */
-  /** `replace`, as on `inputText`: a secret Flow Capture read as a field's whole value replaces what it holds. */
+  /** `replace`, as on `inputText`, is available for hand-authored flows too. */
   | { type: 'inputSecret'; name: string; replace?: true }
   | { type: 'pressKey'; code: string; modifiers?: KeyModifier[] }
   /** The focused field's own action — Done, Next, Search, Go — as its keyboard's action key presses it (#1135). Not

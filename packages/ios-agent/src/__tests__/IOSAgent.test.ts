@@ -4,7 +4,7 @@ import http from 'http'
 import os from 'os'
 import path from 'path'
 import { spawnSync } from 'child_process'
-import { ValidationError, PlatformError, MAX_CLIPBOARD_BYTES, SHUTDOWN_NO_SESSION_STATE, CLIPBOARD_SENTINEL_PREFIX } from '@tapflowio/agent-core'
+import { ValidationError, PlatformError, MAX_CLIPBOARD_BYTES, SHUTDOWN_NO_SESSION_STATE } from '@tapflowio/agent-core'
 import { ClipboardTooLargeError } from '../SimctlWrapper.js'
 import { SimulatorNetwork } from '../SimulatorNetwork.js'
 
@@ -160,6 +160,7 @@ const internals2 = (agent: IOSAgent): { reportEnforcementLost(deviceId: string):
 // HID usage codes from KeyCodeMap (duplicated here so tests are self-contained)
 const HID_BACKSPACE = 0x2A
 const HID_KEY_A = 0x04
+const EN_US_QWERTY = 'en_US@sw=QWERTY;hw=Automatic'
 
 
 let pasteboard = ''
@@ -2717,14 +2718,16 @@ describe('IOSAgent', () => {
       browser.close()
     })
 
-    it('pastes typed text with a guest ⌘V, not an Indigo key the Duo drops', async () => {
+    it('types through the guest keyboard channel, not an Indigo key the Duo drops', async () => {
       const { agent, browser, guest, simctl } = await bootedDuo()
       await guest.ready()
+      vi.mocked(simctl.keyboardLanguage).mockResolvedValue(EN_US_QWERTY)
+      vi.mocked(simctl.setPasteboard).mockClear()
       const done = waitForType(browser, 'input:type-done')
       browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-duo-type', sessionId: agent.sessionId, payload: { text: 'hi' } }))
       await done
-      expect(simctl.setPasteboard).toHaveBeenCalledWith('dev-1', 'hi')
-      expect(guest.lines()).toContain('key 7 25 100 7 227')
+      expect(simctl.setPasteboard).not.toHaveBeenCalled()
+      expect(guest.lines()).toEqual(expect.arrayContaining(['key 7 11 100', 'key 7 12 100']))
       expect(MockTouchHelper).not.toHaveBeenCalled()
       agent.disconnect()
       browser.close()
@@ -3779,105 +3782,106 @@ describe('IOSAgent', () => {
       // budget is what CI twice proved too small.
     }, 25_000)
 
-    // #1129: the typed text can be a flow's secret, and the pasteboard is where the next person to open this simulator
-    // would find it. What was there goes back once the paste has landed.
-    it('puts back what the pasteboard held, after the paste and before the ack', async () => {
+    it('types supported ASCII with US-QWERTY HID events and no pasteboard operation', async () => {
       const { browser, agent, simctl, th } = await bootedSession()
-      pasteboard = 'hello'
+      vi.mocked(simctl.keyboardLanguage).mockResolvedValue(EN_US_QWERTY)
+      vi.mocked(simctl.getPasteboard).mockClear()
+      vi.mocked(simctl.setPasteboard).mockClear()
+
       const done = waitForType(browser, 'input:type-done')
-      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-pb1', sessionId: agent.sessionId, payload: { text: 'hunter2' } }))
-      await done
-      expect(pasteboard).toBe('hello')
-      const sets = (simctl.setPasteboard as ReturnType<typeof vi.fn>).mock
-      const typed = sets.calls.findIndex((c) => c[1] === 'hunter2')
-      const restored = sets.calls.findIndex((c, i) => i > typed && c[1] === 'hello')
-      expect(typed).toBeGreaterThanOrEqual(0)
-      expect(restored).toBeGreaterThan(typed)
-      const paste = th.sendKey.mock.invocationCallOrder.at(-1)!
-      expect(paste).toBeGreaterThan(sets.invocationCallOrder[typed]!)
-      expect(paste).toBeLessThan(sets.invocationCallOrder[restored]!)
+      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-keyboard-1', sessionId: agent.sessionId, payload: { text: 'Ab!' } }))
+      expect((await done).requestId).toBe('rq-keyboard-1')
+
+      expect(th.sendKey.mock.calls).toEqual([[0x04, 0x02], [0x05, 0], [0x1E, 0x02]])
+      expect(simctl.getPasteboard).not.toHaveBeenCalled()
+      expect(simctl.setPasteboard).not.toHaveBeenCalled()
       agent.disconnect()
       browser.close()
     })
 
-    it('empties the pasteboard when what it held cannot be read, and still answers done when the restore fails', async () => {
-      const { browser, agent, simctl } = await bootedSession()
-      pasteboard = 'unreadable'
-      ;(simctl.getPasteboard as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('pbpaste failed'))
-      let done = waitForType(browser, 'input:type-done')
-      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-pb2', sessionId: agent.sessionId, payload: { text: 'hunter2' } }))
-      await done
-      expect(pasteboard).toBe('')
-
-      const set = simctl.setPasteboard as ReturnType<typeof vi.fn>
-      set.mockImplementation(async (_d: string, t: string) => { if (t !== 'hunter2') throw new Error('pbcopy failed'); pasteboard = t })
-      done = waitForType(browser, 'input:type-done')
-      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-pb3', sessionId: agent.sessionId, payload: { text: 'hunter2' } }))
-      await done
-      agent.disconnect()
-      browser.close()
-    })
-
-    it('puts the pasteboard back when writing the text failed after the device took it', async () => {
-      const { browser, agent, simctl } = await bootedSession()
-      pasteboard = 'hello'
-      const set = simctl.setPasteboard as ReturnType<typeof vi.fn>
-      set.mockImplementationOnce(async (_d: string, t: string) => { pasteboard = t; throw new Error('pbcopy killed') })
-      const errored = waitForType(browser, 'input:type-error')
-      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-pb4', sessionId: agent.sessionId, payload: { text: 'hunter2' } }))
-      const e = await errored
-      expect(pasteboard).toBe('hello')
-      expect(JSON.stringify(e)).not.toContain('hunter2')
-      agent.disconnect()
-      browser.close()
-    })
-
-    it('does not put back a sentinel a clipboard read left behind', async () => {
-      const { browser, agent } = await bootedSession()
-      pasteboard = `${CLIPBOARD_SENTINEL_PREFIX}left-behind`
+    it('maps every printable ASCII character before dispatch', async () => {
+      const { browser, agent, simctl, th } = await bootedSession()
+      vi.mocked(simctl.keyboardLanguage).mockResolvedValue(EN_US_QWERTY)
+      const text = Array.from({ length: 95 }, (_, index) => String.fromCharCode(index + 0x20)).join('')
       const done = waitForType(browser, 'input:type-done')
-      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-pb5', sessionId: agent.sessionId, payload: { text: 'hunter2' } }))
-      await done
-      expect(pasteboard).toBe('')
+      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-keyboard-ascii', sessionId: agent.sessionId, payload: { text } }))
+
+      expect((await done).requestId).toBe('rq-keyboard-ascii')
+      expect(th.sendKey).toHaveBeenCalledTimes(text.length)
+      expect(th.sendKey.mock.calls[0]).toEqual([0x2C, 0])
+      expect(th.sendKey.mock.calls[1]).toEqual([0x1E, 0x02])
+      expect(th.sendKey.mock.calls.at(-1)).toEqual([0x35, 0x02])
       agent.disconnect()
       browser.close()
     })
 
-    // A restore that cannot be confirmed may have left the text there: the pasteboard is emptied rather than trusted.
-    it('empties the pasteboard when the restore cannot be read back', async () => {
-      // Real time: the restore's deadline is half a second.
-      const { browser, agent, simctl } = await bootedSession()
-      pasteboard = 'hello'
-      let reads = 0
-      ;(simctl.getPasteboard as ReturnType<typeof vi.fn>).mockImplementation(async () => {
-        if (++reads > 1) throw new Error('pbpaste failed')
-        return pasteboard
-      })
+    it.each([
+      ['non-ASCII', '안녕', EN_US_QWERTY],
+      ['non-US layout', 'hello', 'ko_KR@sw=Korean;hw=Automatic'],
+      ['unknown layout', 'hello', undefined],
+    ])('refuses %s before sending any key', async (_label, text, layout) => {
+      const { browser, agent, simctl, th } = await bootedSession()
+      vi.mocked(simctl.keyboardLanguage).mockResolvedValue(layout)
+      const error = waitForType(browser, 'input:type-error')
+      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-keyboard-2', sessionId: agent.sessionId, payload: { text } }))
+      const reply = await error
+      expect(reply.requestId).toBe('rq-keyboard-2')
+      expect(reply.message).not.toContain(text)
+      expect(th.sendKey).not.toHaveBeenCalled()
+      agent.disconnect()
+      browser.close()
+    })
+
+    it('hides the software keyboard before sending the first HID key', async () => {
+      const { browser, agent, simctl, th } = await bootedSession()
+      vi.mocked(simctl.keyboardLanguage).mockResolvedValue(EN_US_QWERTY)
+      const toggled = waitForType(browser, 'keyboard:toggled')
+      browser.send(JSON.stringify({ type: 'input:keyboard:toggle', sessionId: agent.sessionId }))
+      await toggled
+      const typed = waitForType(browser, 'input:type-done')
+      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-keyboard-3', sessionId: agent.sessionId, payload: { text: 'a' } }))
+      await typed
+      expect(vi.mocked(simctl.hideSoftwareKeyboard).mock.invocationCallOrder[0])
+        .toBeLessThan(th.sendKey.mock.invocationCallOrder[0]!)
+      agent.disconnect()
+      browser.close()
+    })
+
+    it('answers input:type-error when hiding the software keyboard fails', async () => {
+      const { browser, agent, simctl, th } = await bootedSession()
+      vi.mocked(simctl.keyboardLanguage).mockResolvedValue(EN_US_QWERTY)
+      const toggled = waitForType(browser, 'keyboard:toggled')
+      browser.send(JSON.stringify({ type: 'input:keyboard:toggle', sessionId: agent.sessionId }))
+      await toggled
+      vi.mocked(simctl.hideSoftwareKeyboard).mockRejectedValueOnce(new Error('hide failed'))
+      const error = waitForType(browser, 'input:type-error')
+      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-keyboard-4', sessionId: agent.sessionId, payload: { text: 'a' } }))
+      expect((await error).requestId).toBe('rq-keyboard-4')
+      expect(th.sendKey).not.toHaveBeenCalled()
+      agent.disconnect()
+      browser.close()
+    })
+
+    it('answers input:type-error when the HID channel refuses a key', async () => {
+      const { browser, agent, simctl, th } = await bootedSession()
+      vi.mocked(simctl.keyboardLanguage).mockResolvedValue(EN_US_QWERTY)
+      th.sendKey.mockReturnValueOnce(false)
+      const error = waitForType(browser, 'input:type-error')
+      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-keyboard-5', sessionId: agent.sessionId, payload: { text: 'a' } }))
+      expect((await error).requestId).toBe('rq-keyboard-5')
+      expect(simctl.setPasteboard).not.toHaveBeenCalled()
+      agent.disconnect()
+      browser.close()
+    })
+
+    it('acks empty text without reading the layout or sending input', async () => {
+      const { browser, agent, simctl, th } = await bootedSession()
+      vi.mocked(simctl.keyboardLanguage).mockClear()
       const done = waitForType(browser, 'input:type-done')
-      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-pb6', sessionId: agent.sessionId, payload: { text: 'hunter2' } }))
-      await done
-      expect(pasteboard).toBe('')
-      agent.disconnect()
-      browser.close()
-    })
-
-    it('answers input:type-error when the paste chord is dropped', async () => {
-      // No pasteboard deadline guards this path, unlike the copy in clipboard:read — the text
-      // lands on the device clipboard and nothing reaches the app under test.
-      const { browser, agent, th } = await bootedSession()
-      killHelper(th)
-
-      const errored = waitForType(browser, 'input:type-error')
-      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-in22', sessionId: agent.sessionId, payload: { text: 'hello' } }))
-      const e = await errored
-      expect(e.message).toContain('no input channel')
-      // All three `input:type-*` producers here took a literal in the mutation round with nothing failing.
-      // The client tests that echo it echo it correctly, so a predicate that stopped checking matched either
-      // way — which is what makes an assertion at the producer the only real one.
-      expect(e.requestId).toBe('rq-in22')
-      // Nothing was pasted, and the text does not stay behind either.
-      expect(pasteboard).toBe('')
-
+      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-keyboard-6', sessionId: agent.sessionId, payload: { text: '' } }))
+      expect((await done).requestId).toBe('rq-keyboard-6')
+      expect(simctl.keyboardLanguage).not.toHaveBeenCalled()
+      expect(th.sendKey).not.toHaveBeenCalled()
       agent.disconnect()
       browser.close()
     })
@@ -3908,9 +3912,14 @@ describe('IOSAgent', () => {
       return { browser, agent, thInstance }
     }
 
-    it('input:type sets the pasteboard then pastes with Cmd+V', async () => {
+    it('input:type sends HID key events without touching the pasteboard', async () => {
       const simctl = mockSimctl(true)
+<<<<<<< Updated upstream
       const browser = new WebSocket(`ws://127.0.0.1:${port}`)
+=======
+      vi.mocked(simctl.keyboardLanguage).mockResolvedValue(EN_US_QWERTY)
+      const browser = new WebSocket(`ws://localhost:${port}`)
+>>>>>>> Stashed changes
       await waitForOpen(browser)
       const agent = new IOSAgent({ intervalMs: 50 }, simctl)
       await agent.connect(`ws://127.0.0.1:${port}`)
@@ -3924,16 +3933,16 @@ describe('IOSAgent', () => {
       // register the ack listener before sending — the done can arrive before
       // the assertions below finish awaiting
       const done = waitForType(browser, 'input:type-done')
-      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-in23', sessionId: agent.sessionId, payload: { text: '안녕 hi' } }))
-      // the ack must arrive AFTER the work completed — so once done lands, the
-      // pasteboard write and Cmd+V (KeyV 0x19, MetaLeft 0x08) are already done.
+      browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-in23', sessionId: agent.sessionId, payload: { text: 'hi' } }))
+      // the ack must arrive AFTER the work completed — so once done lands, every
+      // key event has been dispatched.
       // (a synchronous check here, not waitFor, so moving .then(done) ahead of
-      // the paste would fail this test — the ordering is what's under guard)
+      // the key dispatch would fail this test — the ordering is what's under guard)
       const ack = await done
       expect(ack.sessionId).toBe(agent.sessionId)
       expect(ack.requestId).toBe('rq-in23')
-      expect(simctl.setPasteboard).toHaveBeenCalledWith('dev-1', '안녕 hi')
-      expect(thInstance.sendKey).toHaveBeenCalledWith(0x19, 0x08)
+      expect(thInstance.sendKey.mock.calls).toEqual([[0x0B, 0], [0x0C, 0]])
+      expect(simctl.setPasteboard).not.toHaveBeenCalled()
 
       agent.disconnect()
       browser.close()
@@ -3941,7 +3950,12 @@ describe('IOSAgent', () => {
 
     it('input:type hides the software keyboard first when it is visible', async () => {
       const simctl = mockSimctl(true)
+<<<<<<< Updated upstream
       const browser = new WebSocket(`ws://127.0.0.1:${port}`)
+=======
+      vi.mocked(simctl.keyboardLanguage).mockResolvedValue(EN_US_QWERTY)
+      const browser = new WebSocket(`ws://localhost:${port}`)
+>>>>>>> Stashed changes
       await waitForOpen(browser)
       const agent = new IOSAgent({ intervalMs: 50 }, simctl)
       await agent.connect(`ws://127.0.0.1:${port}`)
@@ -3954,12 +3968,15 @@ describe('IOSAgent', () => {
       // bring the software keyboard up first
       browser.send(JSON.stringify({ type: 'input:keyboard:toggle', sessionId: agent.sessionId }))
       await waitForType(browser, 'keyboard:toggled')
+      await vi.waitFor(() => expect(MockTouchHelper.mock.results).toHaveLength(1), { timeout: 500 })
+      const thInstance = MockTouchHelper.mock.results[0]!.value
 
       const typed = waitForType(browser, 'input:type-done')
       browser.send(JSON.stringify({ type: 'input:type', requestId: 'rq-in24', sessionId: agent.sessionId, payload: { text: 'hi' } }))
       await typed
-      // hidden before the Cmd+V chord (mirrors the input:key guard)
       expect(simctl.hideSoftwareKeyboard).toHaveBeenCalledWith('dev-1')
+      expect(vi.mocked(simctl.hideSoftwareKeyboard).mock.invocationCallOrder[0])
+        .toBeLessThan(thInstance.sendKey.mock.invocationCallOrder[0]!)
 
       agent.disconnect()
       browser.close()

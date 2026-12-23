@@ -244,6 +244,7 @@ describe('RangeScreen', () => {
     expect(screen.getAllByText('On-screen keyboard')).toHaveLength(2)
   })
 
+<<<<<<< Updated upstream
   // A tile with no picture says why, in its tooltip and its list item, with ImageOff where the picture would be. Not the
   // keyboard tile, which says what it is already.
   it('says why a step has no picture, and nothing of one that has or of a key on the soft keyboard', () => {
@@ -349,23 +350,28 @@ describe('RangeScreen', () => {
   })
 
   it('asks for the password, hidden, and holds Continue until it is given', async () => {
+=======
+  it('asks for visible input text and holds Continue until it is given', async () => {
+>>>>>>> Stashed changes
     const dispatch = vi.fn()
     draw(loaded, dispatch)
-    const field = screen.getByLabelText('Password for step 2')
-    expect(field).toHaveAttribute('type', 'password')
+    const field = screen.getByLabelText('Input for step 2')
+    expect(field).toHaveAttribute('type', 'text')
+    expect(screen.getByText(/included in the exported flow as plain text/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
     await userEvent.type(field, 'x')
     expect(dispatch).toHaveBeenCalledWith({ type: 'set-asked', index: 1, value: 'x' })
   })
 
-  it('says a password filled in from the computer\'s keyboard was filled in', () => {
+  it('shows text captured from the computer keyboard in the input field', () => {
     const typed = reduce(initialState, {
       type: 'loaded', range: { start: 0, end: 2 }, name: 'login',
       steps: [steps[0], { at: 0, endAt: 0, outcome: 'landed', messages: [], kind: 'text', text: 'abc', replace: true, fieldRead: 'secure', askValue: true, field: 'form.password' }] as never,
     })
     draw(typed)
-    expect(screen.getByLabelText('Password for step 2 form.password')).toHaveValue('abc')
-    expect(screen.getByText(/Filled in from what you typed on your computer/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Input for step 2 form.password')).toHaveValue('abc')
+    expect(screen.getByText(/Starts with text captured from your computer/)).toBeInTheDocument()
+    expect(screen.getByText(/included in the exported flow as plain text/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
   })
 

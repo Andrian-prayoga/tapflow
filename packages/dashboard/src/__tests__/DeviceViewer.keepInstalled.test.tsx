@@ -131,4 +131,11 @@ describe('DeviceViewer keeps the app it installed across a reconnect', () => {
     expect(installs()).toHaveLength(2)
     expect(installs().some((i) => i.keepIfInstalled !== undefined)).toBe(false)
   })
+
+  it('skips app:install completely when keepAppState is true and resetMode is not full-erase', () => {
+    render(<DeviceViewer sessionId="s1" deviceId="dev-1" buildId={7} keepAppState />)
+    rejoin(true)
+
+    expect(installs()).toHaveLength(0)
+  })
 })

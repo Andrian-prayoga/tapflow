@@ -89,8 +89,8 @@ export type RawStep = StepBase & (
   /**
    * Keys that each typed a character, in a row, and what they typed. Two ways to know it:
    * - `replace`: the relay read the field once the person paused (#1135), so `text` is what the field held, and the
-   *   step is every run and edit key typed into that one field. Whatever the device's IME, language or Caps Lock made
-   *   of the keys is in it.
+   *   step is every run and edit key typed into that one field. It describes the captured value, not a replace action
+   *   in the exported flow. Whatever the device's IME, language or Caps Lock made of the keys is in it.
    * - otherwise, `text` is the keys read on a US layout, a guess on both platforms: the device's IME decides what
    *   they type (Gboard on Android). `fieldRead` says whether a read was tried: `unread` when the agent reads fields
    *   but none was usable (the warning is the reader's), `secure` for a field that never shows its value. Absent: the
@@ -98,8 +98,8 @@ export type RawStep = StepBase & (
    * - `field`: the identifier of the field the relay read it went into. A field focused before the range began has no
    *   tap in it, so a replay from a fresh launch taps this one first (`focusTap`).
    * - `askValue`: typed on the soft keyboard into a field that hides its text (#1140), so neither the keys nor a read
-   *   can say what it holds: the person says it before Match. `text` is what keys on the computer's keyboard typed in
-   *   the same field, if any, for them to start from.
+   *   can say what it holds: the person supplies the value before Match. `text` is what keys on the computer's
+   *   keyboard typed in the same field, if any, for them to start from.
    */
   | { kind: 'text'; text: string; replace?: true; fieldRead?: 'unread' | 'secure'; field?: string; fieldPlaceholder?: string; askValue?: true }
   /** A key that types no character — Enter, Tab, Backspace, an arrow — or a chord. */
@@ -286,8 +286,12 @@ export function segment(entries: readonly CaptureEntry[]): RawStep[] {
     }
   }
   endRun()
+<<<<<<< Updated upstream
   // Touches first: `withHome` reads the app's report of a touch as where it went down.
   return withKeyboardRect(withHome(withTouches(oneAskedSecret(withFieldValues(out, entries)), entries), entries), entries)
+=======
+  return withTouches(withKeyboardRect(withHome(oneAskedValue(withFieldValues(out, entries)), entries), entries), entries)
+>>>>>>> Stashed changes
 }
 
 const TOUCH_KINDS = new Set<RawStep['kind']>(['tap', 'longPress', 'swipe', 'holdDrag'])
@@ -503,8 +507,7 @@ function withFieldValues(steps: RawStep[], entries: readonly CaptureEntry[]): Ra
       continue
     }
     const fieldRead = focus.reason === 'secure' || focus.field?.secure ? 'secure' : 'unread'
-    // A password typed on the soft keyboard, even in part: one secret step whose value the person gives. Left as keys,
-    // the flow had no password step at all (#1140).
+    // A secure-field value typed on the soft keyboard, even in part: the person supplies it before Match (#1140).
     if (fieldRead === 'secure' && group.some((s) => s.kind === 'keyboardKey')) {
       const messages = group.flatMap((s) => s.messages)
       out.push({
@@ -521,13 +524,13 @@ function withFieldValues(steps: RawStep[], entries: readonly CaptureEntry[]): Ra
 }
 
 /**
- * A password field typed into more than once, on the soft keyboard at least once: one secret step, where the typing
+ * A password field typed into more than once, on the soft keyboard at least once: one text step, where the typing
  * ended, whose value the person gives (#1140). No read can say what the field holds, so earlier typing may have been
  * deleted (on the soft keyboard, measured: typed, deleted, typed again on the computer's keyboard) or kept; replayed one
  * after another, the asked value and the later keys were typed together. A tap between them is kept: it is how the
  * person went back to the field. The value starts from the computer's keys typed after the last soft-keyboard run.
  */
-function oneAskedSecret(steps: RawStep[]): RawStep[] {
+function oneAskedValue(steps: RawStep[]): RawStep[] {
   const out: RawStep[] = []
   for (let i = 0; i < steps.length;) {
     const first = steps[i]!
@@ -585,7 +588,7 @@ function worst(a: Outcome, b: Outcome): Outcome {
 const distance = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1])
 
 /** `thumbnailKey`: the first requestId among a step's messages, which is what the dashboard keyed its picture by
- *  (`oneAskedSecret` takes its last typing's instead). */
+ *  (`oneAskedValue` takes its last typing's instead). */
 function thumbnailKeyOf(messages: TimedMessage[]): { thumbnailKey?: string } {
   for (const m of messages) if ('requestId' in m.msg && m.msg.requestId) return { thumbnailKey: m.msg.requestId }
   return {}

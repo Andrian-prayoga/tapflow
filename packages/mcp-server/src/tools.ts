@@ -5,7 +5,30 @@ import path from 'path'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { fromFramePoint, toFramePoint, type InterfaceTurn } from '@tapflowio/protocol/screen'
 import { createHash } from 'crypto'
-import { EnvironmentStepError, isEligible, missingSecret, missingSecretMessage, parseFlow, reachTargetOf, refusedFlow, runFlow, unavailableButton, unavailableButtonMessage, viewportOf, type FlowDriver, type FlowResult, type EngineOptions } from '@tapflowio/flow-runner'
+import {
+  EnvironmentStepError,
+  SessionProgressTracker,
+  auditAccessibility,
+  buildMissionBrief,
+  crawlApp,
+  detectScreenCrashDialog,
+  getPersonaPreset,
+  isEligible,
+  isMissionBriefKind,
+  listPersonaPresets,
+  missingSecret,
+  missingSecretMessage,
+  parseFlow,
+  reachTargetOf,
+  refusedFlow,
+  runFlow,
+  unavailableButton,
+  unavailableButtonMessage,
+  viewportOf,
+  type FlowDriver,
+  type FlowResult,
+  type EngineOptions,
+} from '@tapflowio/flow-runner'
 import { agentFlow, agentSteps, type AgentStep } from '@tapflowio/flow-runner/browser'
 import { SessionEndedError, SessionLeftError, type TapflowClient } from './client.js'
 import { AgentCaptureRecorder, KEEP_AFTER_RELEASE_MS, recordingDriver } from './capture.js'
@@ -284,6 +307,9 @@ export function registerTools(server: McpServer, client: TapflowClient): void {
     const c = currentCapture()
     return c && c.sessionId === sessionId && !c.verifying ? c : null
   }
+
+  const rawLoopLimit = Number(process.env.TAPFLOW_LOOP_LIMIT ?? 12)
+  const progressTracker = new SessionProgressTracker(Number.isFinite(rawLoopLimit) ? rawLoopLimit : 12)
 
   // Every tool first gives a socket the relay closed its one reconnect (`reconnectIfClosed`), and a tool aimed at a
   // session the relay released because of it says so instead of failing for a reason it cannot name.
@@ -573,7 +599,20 @@ export function registerTools(server: McpServer, client: TapflowClient): void {
         const read = await client.queryUITreeWithTurn(sessionId)
         recording(sessionId)?.tree(read.elements, { interfaceTurn: read.interfaceTurn, ...(read.aspect !== undefined ? { aspect: read.aspect } : {}) })
         const elements = read.elements
-        return ok(JSON.stringify({ count: elements.length, elements }, null, 2))
+        const progress = progressTracker.record(sessionId, elements)
+        const crashDialog = detectScreenCrashDialog(elements)
+        const payload: Record<string, unknown> = { count: elements.length, elements }
+        if (progress.warning) {
+          payload.guardrail = {
+            level: progress.warning,
+            consecutiveRepeated: progress.consecutiveRepeated,
+            message: progress.message,
+          }
+        }
+        if (crashDialog) {
+          payload.crashDialog = crashDialog
+        }
+        return ok(JSON.stringify(payload, null, 2))
       } catch (e) {
         return err(`query_ui_tree failed: ${(e as Error).message}`)
       }
@@ -1177,6 +1216,63 @@ export function registerTools(server: McpServer, client: TapflowClient): void {
         return ok(JSON.stringify({ launched: true, buildId, ...(applied ? { applied } : {}) }))
       } catch (e) {
         return err(`launch_app failed: ${(e as Error).message}`)
+      }
+    },
+  )
+
+  register(
+    'qa_toolkit',
+    {
+      description:
+        'Zero-LLM QA helpers: audit_a11y (unnamed controls & small touch targets), list_personas, mission_brief (explore|reproduce|improve|map|repair), or crawl_app (DFS screen map).',
+      inputSchema: {
+        action: z.enum(['audit_a11y', 'list_personas', 'mission_brief', 'crawl_app']),
+        sessionId: z.string().optional(),
+        platform: z.enum(['ios', 'android']).optional(),
+        personaId: z.string().optional(),
+        briefKind: z.enum(['explore', 'reproduce', 'improve', 'map', 'repair']).optional(),
+        appId: z.string().optional(),
+        bugReport: z.string().optional(),
+        viewportWidth: z.number().positive().optional(),
+        viewportHeight: z.number().positive().optional(),
+        maxTaps: z.number().int().positive().max(150).optional(),
+      },
+    },
+    async ({ action, sessionId, platform, personaId, briefKind, appId, bugReport, viewportWidth, viewportHeight, maxTaps }) => {
+      try {
+        if (action === 'list_personas') {
+          const personas = listPersonaPresets(platform)
+          return ok(JSON.stringify({ count: personas.length, personas }, null, 2))
+        }
+        if (action === 'mission_brief') {
+          const kind = briefKind && isMissionBriefKind(briefKind) ? briefKind : 'explore'
+          const persona = personaId ? getPersonaPreset(personaId) : undefined
+          if (personaId && !persona) return err(`Unknown personaId: ${personaId}`)
+          return ok(buildMissionBrief(kind, { persona, appId, bugReport }))
+        }
+        if (!sessionId) return err(`${action} requires sessionId`)
+        const detectedPlatform = platform ?? ((await platformOf(client, sessionId)) === 'ios' ? 'ios' : 'android')
+        if (action === 'audit_a11y') {
+          const read = await client.queryUITreeWithTurn(sessionId)
+          const report = auditAccessibility(read.elements, {
+            platform: detectedPlatform,
+            width: viewportWidth ?? (detectedPlatform === 'ios' ? 393 : 412),
+            height: viewportHeight ?? (detectedPlatform === 'ios' ? 852 : 915),
+          })
+          return ok(JSON.stringify(report, null, 2))
+        }
+        if (action === 'crawl_app') {
+          const driver = makeFlowDriver(client, sessionId)
+          const map = await crawlApp(driver, {
+            appId: appId ?? 'unknown.app',
+            platform: detectedPlatform,
+            maxTaps: maxTaps ?? 30,
+          })
+          return ok(JSON.stringify(map, null, 2))
+        }
+        return err(`Unsupported action: ${String(action)}`)
+      } catch (e) {
+        return err(`qa_toolkit failed: ${(e as Error).message}`)
       }
     },
   )

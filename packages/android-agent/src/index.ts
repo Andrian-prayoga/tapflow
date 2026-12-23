@@ -12,6 +12,12 @@ export { AndroidTouchHelper } from './AndroidTouchHelper.js'
 export { ScrcpySession } from './scrcpy/ScrcpySession.js'
 export { ScrcpyControl } from './scrcpy/ScrcpyControl.js'
 export { ScrcpyVideo } from './scrcpy/ScrcpyVideo.js'
+export {
+  buildAndroidEnvironmentCommands,
+  applyAndroidEnvironment,
+  mapIOSTextSizeToFontScale,
+} from './EnvironmentController.js'
+export type { AdbCommand, ExecRunner as AndroidEnvironmentExecRunner } from './EnvironmentController.js'
 
 function hasAdb(): boolean {
   // Windows has no `which`, so the agent never registered there even with `adb.exe` on PATH (#1100).

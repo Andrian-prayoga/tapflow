@@ -40,3 +40,39 @@ export const MODIFIER_BITS: Record<string, number> = {
   ControlLeft: 0x01, ShiftLeft: 0x02, AltLeft: 0x04, MetaLeft: 0x08,
   ControlRight: 0x10, ShiftRight: 0x20, AltRight: 0x40, MetaRight: 0x80,
 }
+
+const US_PUNCTUATION_CODES: Record<string, string> = {
+  ' ': 'Space',
+  '-': 'Minus', '_': 'Minus',
+  '=': 'Equal', '+': 'Equal',
+  '[': 'BracketLeft', '{': 'BracketLeft',
+  ']': 'BracketRight', '}': 'BracketRight',
+  '\\': 'Backslash', '|': 'Backslash',
+  ';': 'Semicolon', ':': 'Semicolon',
+  "'": 'Quote', '"': 'Quote',
+  '`': 'Backquote', '~': 'Backquote',
+  ',': 'Comma', '<': 'Comma',
+  '.': 'Period', '>': 'Period',
+  '/': 'Slash', '?': 'Slash',
+  '!': 'Digit1', '@': 'Digit2', '#': 'Digit3', '$': 'Digit4', '%': 'Digit5',
+  '^': 'Digit6', '&': 'Digit7', '*': 'Digit8', '(': 'Digit9', ')': 'Digit0',
+}
+
+export function usQwertyHidKey(character: string): { usage: number; modifiers: number } | undefined {
+  if (/^[a-z]$/.test(character)) {
+    return { usage: KEY_CODE_MAP[`Key${character.toUpperCase()}`]!, modifiers: 0 }
+  }
+  if (/^[A-Z]$/.test(character)) {
+    return { usage: KEY_CODE_MAP[`Key${character}`]!, modifiers: MODIFIER_BITS.ShiftLeft }
+  }
+  if (/^[0-9]$/.test(character)) {
+    return { usage: KEY_CODE_MAP[`Digit${character}`]!, modifiers: 0 }
+  }
+  const code = US_PUNCTUATION_CODES[character]
+  if (code === undefined) return undefined
+  const shifted = '!@#$%^&*()_+{}|:"<>?~'.includes(character)
+  return {
+    usage: KEY_CODE_MAP[code]!,
+    modifiers: shifted ? MODIFIER_BITS.ShiftLeft : 0,
+  }
+}

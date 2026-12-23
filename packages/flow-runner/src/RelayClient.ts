@@ -138,6 +138,8 @@ export interface StreamListener {
 
 export interface AgentSession {
   agentName?: string
+  /** Relay machine identity (`agentId`, or the hostname fallback) used to route host-local runners safely. */
+  agentKey?: string
   platform?: string
   devices: DeviceSummary[]
 }

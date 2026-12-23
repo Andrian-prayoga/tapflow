@@ -13,6 +13,7 @@ import type { DeviceDetails, UIElement } from './types.js'
 import type { ReachResult, ReachTarget, RelayedTouchEnd, TouchLanding, TouchObservation } from '@tapflowio/protocol'
 import type { AdmissionRefusal, BootRefusalReason, ChromePayload, LeaseRefusalReason, InputErrorReason, KeyboardState, MacAdmission, RelayOutbound, PosturesPayload, WatchActionKind, WatchRefusal } from '@tapflowio/protocol'
 import { gestureAction, keyForWatchers, pinchAction } from './lib/watchActions.js'
+import { ScreenMapStore } from './lib/screenMapStore.js'
 import { HostBootGate, GATE_DEFAULTS, type BooterClass, type Effect, type GateEvent, type GateTiming } from './admission/HostBootGate.js'
 import { defaultCap, idleToFree, planCapacity, type CapacityDevice, type CapacityPlan } from './admission/capacity.js'
 import { classifyBoot } from './admission/classifyBoot.js'
@@ -346,6 +347,7 @@ export class RelayServer {
   private tunnelServer: http.Server | https.Server | null = null
   private wss: WebSocketServer
   private sessions: SessionManager
+  private readonly screenMap = new ScreenMapStore()
   private publicDir: string
   private uploadsDir: string
   private router: Router
@@ -620,6 +622,9 @@ export class RelayServer {
     this.publicDir = options.publicDir ?? path.join(import.meta.dirname, '../public')
     this.uploadsDir = options.uploadsDir ?? path.join(import.meta.dirname, '../uploads')
     this.router = new Router()
+    if (options.uploadsDir) {
+      this.screenMap.attachStorage(path.join(path.dirname(options.uploadsDir), 'screen-map.json'))
+    }
     this.registerRoutes()
     // WebCodecs는 secure context(HTTPS)에서만 동작 — tls가 주어지면 https로 종단하고 WSS가 자동 승계한다.
     const handler = (req: http.IncomingMessage, res: http.ServerResponse) => this.handleRequest(req, res)
@@ -807,6 +812,17 @@ export class RelayServer {
       (req, res, params) => this.handleGetUITree(req, res, params))
     this.router.post('/api/v1/sessions/:sessionId/reach',
       (req, res, params) => this.handleReach(req, res, params))
+
+    // live screen map (recorded automatically from MCP / tester ui-tree & screenshot calls)
+    this.router.get('/api/v1/screen-map', (req, res) => {
+      if (!requireViewAuth(req, res)) return
+      json(res, 200, this.screenMap.snapshot())
+    })
+    this.router.delete('/api/v1/screen-map', (req, res) => {
+      if (!requireViewAuth(req, res)) return
+      this.screenMap.clear()
+      json(res, 200, { cleared: true })
+    })
   }
 
   pushLog(msg: string): void {
@@ -953,6 +969,14 @@ export class RelayServer {
 
   address() {
     return this.httpServer.address()
+  }
+
+  /** Returns true while any session is held by a browser/MCP client or has an active owner. */
+  hasActiveUsage(): boolean {
+    for (const s of this.sessions.all()) {
+      if (s.browserSocket !== null || s.owner !== null) return true
+    }
+    return false
   }
 
   /** The tunnel listener's address, or null when this relay was given no `tunnelPort`. */
@@ -3458,7 +3482,10 @@ export class RelayServer {
       case 'input:button': action = msg.payload.phase === 'down' ? null : { kind: 'button', button: msg.payload.name }; break
       case 'input:type': action = { kind: 'type', chars: [...msg.payload.text].length }; break
     }
-    if (action) this.tellWatchersAction(session.id, action)
+    if (action) {
+      this.screenMap.recordAction(session.id, action)
+      this.tellWatchersAction(session.id, action)
+    }
   }
 
   private tellWatchersAction(sessionId: string, action: WatchActionKind): void {
@@ -4228,6 +4255,12 @@ export class RelayServer {
         resolve: (buf, fmt) => {
           clearTimeout(timer)
           this.pendingScreenshots.delete(requestId)
+          this.screenMap.recordScreenshot(
+            sessionId,
+            { visitorLabel: session.deviceName || session.deviceId, platform: session.agentPlatform ?? 'ios' },
+            buf,
+            fmt,
+          )
           const contentType = fmt === 'jpeg' ? 'image/jpeg' : 'image/png'
           res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': String(buf.length) })
           res.end(buf)
@@ -4282,6 +4315,11 @@ export class RelayServer {
         resolve: ({ elements, interfaceTurn, aspect }) => {
           clearTimeout(timer)
           this.pendingUITrees.delete(requestId)
+          this.screenMap.recordUITree(
+            sessionId,
+            { visitorLabel: session.deviceName || session.deviceId, platform: session.agentPlatform ?? 'ios' },
+            elements,
+          )
           // The app's turn rides beside the tree only when the agent sent one: absent is "no information", and a
           // client turns nothing then (`UiTreeResponse.interfaceTurn`).
           json(res, 200, { elements, ...(interfaceTurn !== undefined ? { interfaceTurn } : {}), ...(aspect !== undefined ? { aspect } : {}) })

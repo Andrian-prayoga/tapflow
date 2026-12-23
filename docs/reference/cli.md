@@ -339,18 +339,23 @@ The relay shows these entries only to its own host, so run the command there. On
 
 ## `tapflow flow run`
 
+<<<<<<< Updated upstream
 <Badge type="warning" text="Experimental" />
 
 Replay saved flow files with no AI model. How to write them is in the [Flow Reference](/automation/flows).
 
 By default the run first resets the device it uses. On iOS that reset covers the keychain and some privacy permissions of every app on the device, not only yours, so on a device a person is using pass `--no-reset` ([what is reset](#flow-run-reset)).
+=======
+Run one or more Maestro flow files or directories on a local simulator or emulator. Maestro CLI must be installed on the machine running this command, and that machine must have a tapflow agent connected to the selected relay.
+>>>>>>> Stashed changes
 
 ```sh
-tapflow flow run .tapflow/flows/login-smoke.yaml
+tapflow flow run .maestro/flows/login.yaml
 ```
 
 | Option | Default | Description |
 |--------|---------|-------------|
+<<<<<<< Updated upstream
 | `--relay <url>` | `ws://localhost:4000` | Relay WebSocket URL. Does not read `relay.url` or `TAPFLOW_RELAY_URL`. |
 | `--token <token>` | `TAPFLOW_TOKEN`, then the [token file](/ai-agents/mcp-server#token-file) | Personal access token (PAT) for a remote relay. `view` is enough to run. Recording the run and checking which app `--build` is also need `builds:write`, which an API-type token (`view, builds:write`) has. |
 | `--session <id>` | — | Target session ID (from the MCP server's `list_devices`). Use it when several devices share a name and `--device` cannot pick one. |
@@ -392,6 +397,24 @@ With `--parallel 3`, the relay chooses up to three devices of the platform and g
 ### Skipped flows, exit codes and records {#flow-run-results}
 
 With `--build`, a flow whose `appId` differs from that build's bundle ID is skipped rather than run. So is a flow the tag options filter out. A skipped flow does not count as a failure, but when no flow runs at all, the run stops with exit code `2` before choosing a device. See [Choosing flows](/automation/flows#choosing-flows).
+=======
+| `--relay <url>` | `ws://localhost:4000` | Relay WebSocket URL. Does not read `relay.url`. |
+| `--token <token>` | `TAPFLOW_TOKEN` env, then the [token file](/automation/mcp-server#token-file) | Personal access token (PAT) for a remote relay. Needs an API-type token (`view, builds:write`) to record the run. |
+| `--session <id>` | — | Local tapflow session ID to use |
+| `--device <name>` | — | Local device name or device ID |
+| `--junit <path>` | — | Write a JUnit XML summary |
+| `--artifacts <dir>` | `.tapflow/artifacts` | Maestro debug output and test artifacts directory |
+| `--timeout <seconds>` | `900` | Maximum runtime for each flow |
+| `--no-record` | — | Do not record this run on the relay |
+| `--include-tags <tags>` | — | Run only flows tagged with at least one of these (comma-separated) |
+| `--exclude-tags <tags>` | — | Skip flows tagged with any of these (comma-separated). Wins over `--include-tags`. |
+
+Without `--session` or `--device`, the command selects a device only when exactly one booted device belongs to the local agent. It never asks the relay to lease a remote device. If several devices match, pass `--device` or `--session`.
+
+The relay session stays held while Maestro runs, so teammates cannot take the device during the test. The selected device ID and platform are passed to Maestro. The app must already be installed, or the Maestro flow must install or launch it. Tapflow does not apply its old build-install or device-reset behavior in this command.
+
+Flow files use Maestro's YAML format. Tag filters are passed to Maestro. A nonzero Maestro result with a JUnit test failure exits `1`; setup, executor, timeout, or a nonzero result without a valid JUnit failure report exits `2`.
+>>>>>>> Stashed changes
 
 The exit codes (`0` passed, `1` a product failure, `2` an environment or usage problem, `130`/`143` cancelled) are a contract CI can rely on. What each one covers is in [Exit codes](/automation/flows#exit-codes).
 
@@ -422,9 +445,19 @@ With `--overwrite`, a flow that now has a gap (a command that could not be conve
 
 | Exit code | Meaning |
 |-----------|---------|
+<<<<<<< Updated upstream
 | `0` | Every flow converted |
 | `1` | At least one flow has a gap. Its report and the output say which commands. |
 | `2` | Usage error, a missing input, an output that already exists without `--overwrite`, a flow or report the import did not write, two outputs on one path, an output on a source file, or a write that failed. A failed write leaves the files written before it. |
+=======
+| `0` | Every flow passed |
+| `1` | At least one flow failed a test assertion |
+| `2` | Environment or configuration error, or the run could not produce structured test-failure evidence |
+| `130` | Cancelled by `SIGINT` |
+| `143` | Cancelled by `SIGTERM` |
+
+With a token, the run is recorded on the relay. Recording never changes the exit code. See [Run records](/automation/flows#run-records).
+>>>>>>> Stashed changes
 
 ## `tapflow token set`
 

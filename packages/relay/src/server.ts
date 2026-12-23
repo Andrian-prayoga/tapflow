@@ -7,6 +7,7 @@ import { runningInContainer } from './lib/lanAddress.js'
 import { bootstrapAdminFromEnv, AdminBootstrapError } from './lib/adminBootstrap.js'
 import { createCertProvider, resolveRelayDisplayHost } from './lib/cert/index.js'
 import { startTlsBackgroundTasks } from './lib/tlsTasks.js'
+import { parseIdleShutdownMs, RelayIdleShutdown } from './lib/idleShutdown.js'
 import { createLogger } from '@tapflowio/agent-core'
 
 const logger = createLogger('relay')
@@ -75,10 +76,29 @@ async function main(): Promise<void> {
 
   const stopTls = provider ? startTlsBackgroundTasks(provider, server, config.tls) : null
 
+  const idleShutdownMs = parseIdleShutdownMs(process.env)
+  let idleShutdown: RelayIdleShutdown | null = null
+
   const shutdown = () => {
+    idleShutdown?.stop()
     stopTls?.()
     void server.stop().then(() => process.exit(0))
   }
+
+  if (idleShutdownMs !== null) {
+    const mins = Number((idleShutdownMs / 60_000).toFixed(1))
+    logger.info(`Relay auto-shutdown enabled: will stop after ${mins} min idle with no active sessions`)
+    idleShutdown = new RelayIdleShutdown({
+      idleMs: idleShutdownMs,
+      isBusy: () => server.hasActiveUsage(),
+      onIdle: () => {
+        logger.info(`Relay idle for ${mins} min with no active sessions — shutting down cleanly`)
+        shutdown()
+      },
+    })
+    idleShutdown.start()
+  }
+
   process.on('SIGTERM', shutdown)
   process.on('SIGINT', shutdown)
 }

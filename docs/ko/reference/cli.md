@@ -327,17 +327,22 @@ tapflow logs
 
 ## `tapflow flow run`
 
+<<<<<<< Updated upstream
 <Badge type="warning" text="실험적" />
 
 AI 모델 없이 저장한 플로우 파일을 재생합니다. 작성 방법은 [플로우 레퍼런스](/ko/automation/flows)를 참고하세요.
 
 기본으로 실행에 사용하는 기기를 먼저 초기화합니다. iOS에서는 테스트 대상 앱뿐 아니라 기기의 모든 앱에 속한 키체인과 일부 개인정보 보호 권한도 초기화하므로 사람이 사용 중인 기기에서는 `--no-reset`을 지정하세요([초기화 대상](#flow-run-reset)).
+=======
+로컬 시뮬레이터나 에뮬레이터에서 Maestro 플로우 파일 또는 디렉터리를 실행합니다. 명령을 실행하는 컴퓨터에 Maestro CLI가 설치되어 있어야 하며, 선택한 릴레이에 tapflow 에이전트가 연결되어 있어야 합니다.
+>>>>>>> Stashed changes
 
 ```sh
-tapflow flow run .tapflow/flows/login-smoke.yaml
+tapflow flow run .maestro/flows/login.yaml
 ```
 
 | 옵션 | 기본값 | 설명 |
+<<<<<<< Updated upstream
 |--------|---------|-------------|
 | `--relay <url>` | `ws://localhost:4000` | 릴레이 WebSocket URL. `relay.url`과 `TAPFLOW_RELAY_URL`은 읽지 않습니다. |
 | `--token <token>` | `TAPFLOW_TOKEN`, 다음으로 [토큰 파일](/ko/ai-agents/mcp-server#token-file) | 원격 릴레이의 개인 액세스 토큰(PAT). 실행에는 `view`면 충분합니다. 실행을 기록하고 `--build`가 어떤 앱인지 확인하려면 `builds:write`도 필요하며 API 유형 토큰(스코프 `view, builds:write`)에 포함되어 있습니다. |
@@ -413,6 +418,35 @@ tapflow flow import --from maestro .maestro/
 | `0` | 모든 플로우를 변환했습니다. |
 | `1` | 하나 이상의 플로우에 변환하지 못한 명령이 있습니다. 보고서와 출력에서 명령을 확인할 수 있습니다. |
 | `2` | 사용 오류, 누락된 입력, `--overwrite` 없이 이미 존재하는 출력, 가져오기에서 작성하지 않은 플로우나 보고서, 같은 경로의 출력 두 개, 원본 파일과 같은 경로의 출력 또는 쓰기 실패입니다. 쓰기에 실패하면 그 전에 작성한 파일은 남습니다. |
+=======
+|------|--------|------|
+| `--relay <url>` | `ws://localhost:4000` | 릴레이 WebSocket 주소. `relay.url`은 읽지 않습니다. |
+| `--token <token>` | `TAPFLOW_TOKEN` 환경변수, 그다음 [토큰 파일](/ko/automation/mcp-server#token-file) | 원격 릴레이에 접속할 개인 액세스 토큰(PAT)입니다. 실행 기록을 남기려면 API 유형 토큰(`view, builds:write`)이 필요합니다. |
+| `--session <id>` | — | 사용할 로컬 tapflow 세션 ID |
+| `--device <name>` | — | 로컬 기기 이름 또는 기기 ID |
+| `--junit <path>` | — | JUnit XML 요약 파일을 씁니다. |
+| `--artifacts <dir>` | `.tapflow/artifacts` | Maestro 디버그 출력과 테스트 결과물 디렉터리 |
+| `--timeout <seconds>` | `900` | 각 플로우의 최대 실행 시간(초) |
+| `--no-record` | — | 이 실행을 릴레이에 기록하지 않습니다. |
+| `--include-tags <tags>` | — | 지정한 태그 중 하나 이상이 있는 플로우만 실행합니다(쉼표로 구분). |
+| `--exclude-tags <tags>` | — | 지정한 태그 중 하나라도 있는 플로우를 건너뜁니다(쉼표로 구분). `--include-tags`보다 우선합니다. |
+
+`--session`과 `--device`를 생략하면 로컬 에이전트에 속한 부팅 기기가 정확히 하나일 때만 그 기기를 선택합니다. 릴레이에 원격 기기 임대를 요청하지 않습니다. 조건에 맞는 기기가 여러 대면 `--device` 또는 `--session`을 지정하세요.
+
+테스트가 끝날 때까지 릴레이 세션을 유지하므로 팀원이 실행 중인 기기를 가져가지 못합니다. 선택한 기기의 ID와 플랫폼을 Maestro에 전달합니다. 앱은 미리 설치되어 있어야 하며, 그렇지 않으면 Maestro 플로우가 앱을 설치하거나 실행해야 합니다. 이 명령은 이전 tapflow 플로우 실행의 빌드 설치나 기기 초기화를 수행하지 않습니다.
+
+플로우 파일은 Maestro YAML 형식을 사용합니다. 태그 필터는 Maestro에 전달합니다. Maestro가 0이 아닌 코드를 반환하고 JUnit에 테스트 실패가 있으면 종료 코드 `1`입니다. 설정·실행기·시간 초과 오류 또는 유효한 JUnit 실패 보고서가 없는 비정상 종료는 `2`입니다.
+
+| 종료 코드 | 의미 |
+|-----------|------|
+| `0` | 모든 플로우 통과 |
+| `1` | 하나 이상의 테스트 단언 실패 |
+| `2` | 환경·설정 오류 또는 테스트 실패를 구조화된 결과로 확인하지 못함 |
+| `130` | `SIGINT`로 취소됨 |
+| `143` | `SIGTERM`으로 취소됨 |
+
+토큰을 주면 실행 결과를 릴레이에 기록합니다. 기록은 종료 코드를 바꾸지 않습니다. 자세한 내용은 [실행 기록](/ko/automation/flows#run-records)을 참고하세요.
+>>>>>>> Stashed changes
 
 ## `tapflow token set`
 

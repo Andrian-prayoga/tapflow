@@ -48,3 +48,4 @@ export { convertMaestroFlow, isMaestroFlowFile, isEnvName } from './import/maest
 export type { MaestroImport, MaestroImportOptions } from './import/maestro.js'
 export type { GapReason, ImportCallSite, ImportItem, ImportOrigin, ImportReport } from './import/report.js'
 export { flowToYaml } from './capture/yaml.js'
+export * from './qa/index.js'

@@ -85,8 +85,7 @@ export const INBOUND_DISPOSITION = {
   },
   'network:error': { ignored: 'Same as `network:state` — nothing here sends a `network:set`.' },
   'keyboard:toggled': {
-    ignored: 'Nothing here sends `input:keyboard:toggle`. `inputText` drives a paste handshake and does not '
-      + 'depend on the on-screen keyboard\'s visibility.',
+    ignored: 'Nothing here sends `input:keyboard:toggle`; Flow Capture text replay uses `typeText`.',
   },
   'device:postures': {
     does: 'kept per session for a flow\'s `setPosture`, which picks the end of the list it names and waits for a '

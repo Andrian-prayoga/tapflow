@@ -55,9 +55,11 @@ interface Props {
   onSessionEnded?: (reason: SessionTerminatedReason | 'busy-elsewhere' | 'mac-overloaded') => void;
   /** See `SimulatorInfoCard.capturingSteps`. */
   capturingSteps?: boolean;
+  /** When true, skips reinstalling the build on device ready so existing app data/login state is preserved. */
+  keepAppState?: boolean;
 }
 
-export function DeviceViewer({ sessionId, deviceId, formFactor, platform = 'ios', buildId, resetMode, resume = false, onRecordingUploaded, onSessionEnded, capturingSteps }: Props) {
+export function DeviceViewer({ sessionId, deviceId, formFactor, platform = 'ios', buildId, resetMode, resume = false, onRecordingUploaded, onSessionEnded, capturingSteps, keepAppState = false }: Props) {
   const sendRef = useRef<(msg: BrowserToRelay) => boolean>(() => false);
   // Flow Capture's dialog (#1125). Its listeners see every message for this session before this viewer's handling,
   // which returns early on the lifecycle frames a replay most needs to hear about (terminated, agent away, rebound).
@@ -113,7 +115,7 @@ export function DeviceViewer({ sessionId, deviceId, formFactor, platform = 'ios'
   // running answers the first join with a
   // replayed ready and then the real one, and the second install must not be folded into the first, which is still
   // running while the device boots.
-  const keepInstalledRef = useRef(resume);
+  const keepInstalledRef = useRef(resume || keepAppState);
   const { perfMode, visible: perfVisible } = usePerfMode();
 
   // statsRef is set by StatsOverlay; perfMetricsPushRef is set by MetricsPanel
@@ -572,6 +574,12 @@ export function DeviceViewer({ sessionId, deviceId, formFactor, platform = 'ios'
         // Fall through and install it.
       }
       if (buildId) {
+        if (keepAppState && resetMode !== 'full-erase') {
+          // Preserve existing app & data on the device without reinstalling.
+          setInstalling(false);
+          setInstalled(true);
+          return;
+        }
         setInstalling(true);
         const requestId = newRequestId();
         appLogLaunchIdRef.current = null;
@@ -663,7 +671,7 @@ export function DeviceViewer({ sessionId, deviceId, formFactor, platform = 'ios'
           return;
       }
     }
-  }, [sessionId, buildId, onSessionEnded, resetMode, installed, agentAway, sendBoot, captureOpen, appLogFeed]);
+  }, [sessionId, buildId, onSessionEnded, resetMode, keepAppState, installed, agentAway, sendBoot, captureOpen, appLogFeed]);
 
   const handleBinaryFrame = useCallback((data: ArrayBuffer) => {
     const envelope = parseEnvelopeHeader(data);

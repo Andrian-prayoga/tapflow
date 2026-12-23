@@ -147,7 +147,7 @@ export function RangeScreen({ state, dispatch, bundleId, platform, onContinue, o
           {typedOnScreenKeyboard(steps, range) && <li>{copy.screenKeyboardAdvice}</li>}
         </ul>
       )}
-      {askedValues(steps, range).map((i) => <AskedPassword key={i} state={state} index={i} dispatch={dispatch} />)}
+      {askedValues(steps, range).map((i) => <AskedInput key={i} state={state} index={i} dispatch={dispatch} />)}
       <Notice title={copy.replayNoticeTitle}>{copy.replayNotice[platform === 'android' ? 'android' : 'ios']}</Notice>
       </div>
       <Footer>
@@ -158,11 +158,8 @@ export function RangeScreen({ state, dispatch, bundleId, platform, onContinue, o
   )
 }
 
-/**
- * A password typed on the soft keyboard (#1140): no read can say it, and Match has to type it, so the person does. Held
- * in the dialog only. Starts from what the computer's keyboard typed into the same field, if anything.
- */
-function AskedPassword({ state, index, dispatch }: { state: CaptureState; index: number; dispatch: Dispatch<CaptureEvent> }) {
+/** A value from a secure field cannot be read from the recording, so the person supplies it before Match. */
+function AskedInput({ state, index, dispatch }: { state: CaptureState; index: number; dispatch: Dispatch<CaptureEvent> }) {
   const id = useId()
   const hintId = useId()
   const step = state.steps[index]
@@ -170,17 +167,17 @@ function AskedPassword({ state, index, dispatch }: { state: CaptureState; index:
   const value = state.asked[index] ?? prefilled
   return (
     <div className="grid content-start gap-2">
-      {/* Which field, beside the step: two passwords in one range differ by nothing else here. */}
       <Label htmlFor={id}>
         {copy.askedLabel(index + 1)}
         {step?.kind === 'text' && step.field && <> <TechLabel>{step.field}</TechLabel></>}
       </Label>
-      {/* `new-password` and the managers' own opt-outs: `off` is ignored on a password input, and a manager would offer
-          to save the app's test password under the dashboard, or fill in the dashboard's own. */}
-      <Input id={id} type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" aria-describedby={hintId} value={value}
+      {/* Keep browser password managers from offering to save or fill values used for replay. */}
+      <Input id={id} type="text" autoComplete="off" data-1p-ignore data-lpignore="true" aria-describedby={hintId} value={value}
         onChange={(e) => dispatch({ type: 'set-asked', index, value: e.target.value })} />
-      {/* Said apart from an empty one: dots alone do not say they came from the computer's keyboard. */}
-      <FieldHint id={hintId}>{prefilled ? copy.askedPrefilledHint : copy.askedHint}</FieldHint>
+      <FieldHint id={hintId}>
+        {copy.askedHint}
+        {prefilled && <span className="block">{copy.askedPrefilledHint}</span>}
+      </FieldHint>
     </div>
   )
 }

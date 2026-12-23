@@ -3660,7 +3660,7 @@ export class AndroidAgent implements DeviceAgent, NetworkControlCapability {
         const state = this.deviceStates.get(sessionId!)
         const serial = state ? this.adb.getSerial(state.deviceId) : undefined
         const { text } = (msg.payload ?? {}) as { text?: string }
-        if (!serial) {
+        if (!state || !serial) {
           this.sendMsg({ type: 'input:type-error', sessionId, requestId, message: 'No booted device' })
           break
         }
@@ -3670,7 +3670,7 @@ export class AndroidAgent implements DeviceAgent, NetworkControlCapability {
         // "dispatched nothing while claiming otherwise" — not "dispatched nothing".)
         // Ack on completion so a following input step (e.g. pressKey Enter) is
         // only sent after the text has actually landed.
-        Promise.resolve(text ? this.typeText(serial, text) : undefined)
+        Promise.resolve(text ? this.typeText(state, serial, text) : undefined)
           .then(() => this.sendMsg({ type: 'input:type-done', sessionId, requestId }))
           .catch((e: unknown) => {
             const message = e instanceof Error ? e.message : String(e)
@@ -4176,32 +4176,22 @@ export class AndroidAgent implements DeviceAgent, NetworkControlCapability {
     }
   }
 
-  /**
-   * `input:type`: the text set at the focused field's caret (#1135), so it lands as written whatever the keyboard's
-   * language — `input text` went through Gboard, which composed `dkssud` into `안녕` on a Korean keyboard. A field that
-   * changed the text as it took it (a mask, maxLength) passed: a person's typing would have met it too. One that kept
-   * what it had refused it. Only where the jar cannot set anything — no field it can see has focus (an input that
-   * exposes no accessibility node), or the jar cannot run — ASCII still goes through `input text`, which the keyboard
-   * composes in its language. Never for a password the jar declined to append to: `input text` would put it in argv.
-   * Never names the text: it can be a secret.
-   */
-  private async typeText(serial: string, text: string): Promise<void> {
-    const result = await this.adb.setFocusedText(serial, text)
-    if (result === 'ok') return
-    if (result === 'transformed') {
-      logger.info('input:type: the field changed the text as it took it (a mask, a filter or a length limit)')
-      return
+  /** Type only characters confirmed by the focused emulator's US-QWERTY keyboard. */
+  private async typeText(state: DeviceState, serial: string, text: string): Promise<void> {
+    if (!/^[\x20-\x7e]+$/.test(text)) {
+      throw new PlatformError('Only printable ASCII can be typed with the English (US) QWERTY keyboard')
     }
-    if (result === 'refused' || result === 'rejected') throw new PlatformError('The focused text field did not take the text')
-    if (result === 'cannot-append-secure') throw new PlatformError('Text cannot be added to a password field that already holds some: clear it, or replace what it holds')
-    if (result === 'failed') throw new PlatformError('The focused text field could not be read or set')
-    if (/^[\x20-\x7e]*$/.test(text)) {
-      logger.info(`input:type: typed with adb input text (${result})`)
-      return this.adb.inputText(serial, text)
+    const grpcClient = state.grpcClient
+    if (!grpcClient?.isReady()) {
+      throw new PlatformError('The emulator gRPC keyboard channel is unavailable')
     }
-    throw new PlatformError(result === 'no-focus'
-      ? 'No text field has focus, and text other than ASCII cannot be typed without one'
-      : 'Text other than ASCII could not be set on this device')
+    const focused = await this.adb.readFocused(serial)
+    if (focused?.language !== 'English (US) (QWERTY)') {
+      throw new PlatformError('Typing requires a confirmed English (US) QWERTY keyboard')
+    }
+    for (const key of text) {
+      await grpcClient.sendKey({ key })
+    }
   }
 
   /** A dump as elements, normalised by the screen when a dialog's window is its root (`dumpRootFloats`): the screen's

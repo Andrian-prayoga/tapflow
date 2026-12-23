@@ -18,8 +18,12 @@ import { cmdTokenSet, cmdTokenStatus } from './commands/token.js'
 import { cmdReset } from './commands/reset.js'
 import { cmdStatus } from './commands/status.js'
 import { cmdLogs } from './commands/logs.js'
+<<<<<<< Updated upstream
 import { cmdFlowRun, secretArg, tagsArg, type FlowRunOptions, type TagsArg } from './commands/flow-run.js'
 import { cmdFlowImport, rawOption, type FlowImportOptions } from './commands/flow-import.js'
+=======
+import { cmdFlowRun, tagsArg, type FlowRunOptions, type TagsArg } from './commands/flow-run.js'
+>>>>>>> Stashed changes
 import { cmdMigrate, cmdMigrateDataDir, cmdMigrateNetFilter } from './commands/migrate.js'
 
 // Options a `flow` subcommand does not take, by the key cac parses them into. A `--no-*` option is set to `false` when
@@ -144,23 +148,22 @@ export function createCli(): CAC {
     .action((opts: { relay?: string; lines?: number }) => cmdLogs(opts))
 
   cli
+<<<<<<< Updated upstream
     .command('flow <subcommand> [...files]', 'Deterministic flow commands (subcommand: run | import)')
+=======
+    .command('flow <subcommand> [...files]', 'Maestro flow commands (subcommand: run)')
+>>>>>>> Stashed changes
     .option('--relay <url>', 'Relay URL (default: ws://localhost:4000)')
     .option('--token <token>', 'PAT for a remote relay (or TAPFLOW_TOKEN env, or ~/.config/tapflow/credentials.json)')
-    .option('--session <id>', "Target session id, for when --device matches more than one device (the MCP server's list_devices shows it)")
-    .option('--device <name>', 'Target device by name (boots it when shut down)')
-    .option('--build <id>', 'Build under test — installed before the run, launched by the launchApp step')
-    .option('--no-install', 'Skip installing --build before the run')
+    .option('--session <id>', 'Target a local tapflow session by ID')
+    .option('--device <name>', 'Target a local device by name or device ID')
     .option('--junit <path>', 'Write a JUnit XML report')
-    .option('--artifacts <dir>', 'Failure screenshot directory (default: .tapflow/artifacts)')
-    .option('--timeout <seconds>', 'Default per-selector wait (default: 10)')
-    .option('--service-tier <tier>', 'Services the device boots with: stock, lean or slim (iOS 18.5+; default: the agent\'s setting)')
-    .option('--keep <features>', 'Features to keep on under --service-tier (comma-separated, e.g. push,photos)')
-    .option('--admission-timeout <seconds>', 'How long to wait while another device boots on the same Mac, or the Mac is over its CPU or memory limit (default: 600)')
+    .option('--artifacts <dir>', 'Maestro debug output directory (default: .tapflow/artifacts)')
+    .option('--timeout <seconds>', 'Maximum time per Maestro flow (default: 900)')
     .option('--no-record', 'Do not record this run on the relay')
-    .option('--no-reset', 'Keep what earlier runs left on the device (by default the run resets app data, keychain, privacy grants, pasteboard and location)')
     .option('--include-tags <tags>', 'Run only flows tagged with at least one of these (comma-separated)')
     .option('--exclude-tags <tags>', 'Skip flows tagged with any of these (comma-separated); wins over --include-tags')
+<<<<<<< Updated upstream
     .option('--parallel <n>', 'Share the flows across up to n devices the relay chooses and boots (1-16)')
     .option('--platform <platform>', 'ios or android: the platform of a --parallel run without --build')
     .option('--secret <name>', 'An environment variable an inputText { secret: NAME } step may type; repeat for each')
@@ -171,6 +174,10 @@ export function createCli(): CAC {
     .action(async (subcommand: string, files: string[], opts: Omit<FlowRunOptions, 'includeTags' | 'excludeTags' | 'secret'> & FlowImportOptions & {
       build?: string | number; timeout?: string | number; admissionTimeout?: string | number; includeTags?: TagsArg; excludeTags?: TagsArg
       parallel?: string | number; secret?: TagsArg
+=======
+    .action((subcommand: string, files: string[], opts: Omit<FlowRunOptions, 'includeTags' | 'excludeTags'> & {
+      timeout?: string | number; includeTags?: TagsArg; excludeTags?: TagsArg
+>>>>>>> Stashed changes
     }) => {
       // cac offers every option to every subcommand, so one that belongs to the other is refused rather than
       // ignored: an option that silently does nothing reads as one that worked.
@@ -196,13 +203,9 @@ export function createCli(): CAC {
       }
       return cmdFlowRun(files, {
         ...opts,
-        build: opts.build !== undefined ? Number(opts.build) : undefined,
         timeout: opts.timeout !== undefined ? Number(opts.timeout) : undefined,
-        admissionTimeout: opts.admissionTimeout !== undefined ? Number(opts.admissionTimeout) : undefined,
-        parallel: opts.parallel !== undefined ? Number(opts.parallel) : undefined,
         includeTags: tagsArg(opts.includeTags),
         excludeTags: tagsArg(opts.excludeTags),
-        secret: secretArg(opts.secret),
       })
     })
 

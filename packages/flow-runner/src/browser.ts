@@ -23,3 +23,5 @@ export { SocketFlowDriver, reachTargetOf } from './SocketFlowDriver.js'
 export type { SessionDevice } from './SocketFlowDriver.js'
 // Flow Capture (#1125): a capture's record turned into a flow, for the dashboard's dialog.
 export * from './capture/index.js'
+// QA Toolkit (adapted from mobile-agent-testers): a11y audit, color filters, personas, guardrails, triage, compare, crawler, map diff.
+export * from './qa/index.js'

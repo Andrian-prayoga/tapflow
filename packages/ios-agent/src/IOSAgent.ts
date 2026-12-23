@@ -23,14 +23,6 @@ const logger = createLogger('ios-agent')
 export const APP_LOG_WATCH_REFRESH_RETRIES = 3
 export const APP_LOG_WATCH_REFRESH_RETRY_MS = 1_000
 
-/**
- * How long after the paste chord the pasteboard is put back (#1129). The chord is sent, not read: the app reads the
- * pasteboard when it handles it. Measured on iPhone 17 Pro iOS 26.4 (UIKit sample, 2026-11-08): a restore after 0,
- * 30 and 100 ms landed the typed text 20/20 each, idle and at a load average of 137 — the restore's own `simctl
- * pbcopy` takes ~145 ms, which is what protects it today. This is a margin that does not lean on simctl being slow.
- */
-const PASTE_SETTLE_MS = 100
-
 /** The run reset's pasteboard step, the wait for the clipboard queue included; one step's bound like the others. */
 const RUN_RESET_PASTEBOARD_TIMEOUT_MS = 10_000
 
@@ -132,6 +124,7 @@ import {
   CODEC_AUDIO,
   sendAudioYieldingToVideo,
   DeviceListWatcher,
+  typeOnScreenKeyboard,
 } from '@tapflowio/agent-core/utils'
 import type { AudioFrame } from '@tapflowio/agent-core'
 import { SimctlWrapper, isDeviceMissingError, ClipboardTooLargeError, firstLine, launchFailureReason } from './SimctlWrapper.js'
@@ -2508,27 +2501,6 @@ export class IOSAgent implements DeviceAgent, NetworkControlCapability, Posturab
     else this.parkedSentinels.delete(deviceId)
   }
 
-  /** Put `before` back on the pasteboard and wait until it reads back, as `clipboard:read`'s restore does: a queue
-   *  released early lets the next clipboard operation read what was typed. Best effort — the text already landed — and
-   *  logged without either value. Each read can take simctl's 5 s timeout, so a wedged CoreSimulator can hold the
-   *  ack past a client's wait; accepted, since giving up the restore before the ack would leave the text behind. */
-  private async restorePasteboard(deviceId: string, before: string): Promise<void> {
-    try {
-      await this.simctl.setPasteboard(deviceId, before)
-      const deadline = Date.now() + CLIPBOARD_RESTORE_DEADLINE_MS
-      // A read that fails confirms nothing: the typed text may still be there, and the next clipboard operation would
-      // read it. Unlike `clipboard:read`'s restore, where what is at stake is a sentinel rather than a secret.
-      while ((await this.simctl.getPasteboard(deviceId).catch(() => null)) !== before) {
-        if (Date.now() >= deadline) throw new PlatformError('the restored contents did not read back in time')
-        await new Promise((r) => setTimeout(r, CLIPBOARD_POLL_MS))
-      }
-    } catch (e) {
-      // Losing what the person had copied is the lesser harm: emptied, so the typed text does not stay behind.
-      const emptied = await this.simctl.setPasteboard(deviceId, '').then(() => true, () => false)
-      logger.warn(`input:type: could not put the pasteboard back after typing (${e instanceof Error ? e.message : String(e)}); ${emptied ? 'emptied it instead' : 'could not empty it either'}`)
-    }
-  }
-
   private sentinelParked(deviceId: string): boolean {
     return (this.parkedSentinels.get(deviceId) ?? 0) > 0
   }
@@ -2966,51 +2938,42 @@ export class IOSAgent implements DeviceAgent, NetworkControlCapability, Posturab
           this.sendMsg({ type: 'input:type-error', sessionId, requestId, message: 'No booted device' })
           break
         }
-        // simctl pbcopy → Cmd+V paste. Works for arbitrary Unicode (unlike a
-        // per-character HID path, which is limited to keys on the layout) and
-        // needs a focused text field, same as real typing. Cmd+V goes through
-        // the same HID keyboard path as input:key, so hide the software
-        // keyboard first when it's up — otherwise iOS desyncs the hardware
-        // keyboard context and the chord is dropped (same guard as input:key).
         const doType = async (): Promise<void> => {
           if (!text) return
-          // What the pasteboard held goes back once the paste has landed (#1129): the text can be a flow's secret,
-          // and left there anyone who opens this simulator next could paste it. Unreadable, it is emptied instead.
-          // A sentinel a `clipboard:read` gave up restoring is not something to put back.
-          const raw = await this.simctl.getPasteboard(state.deviceId).catch(() => '')
-          const before = isSentinel(raw) ? '' : raw
-          try {
-            // Inside the try: the write can reject after the device took the text (a killed pbcopy), as
-            // `clipboard:read` records for its sentinel, and the text must not stay then either.
-            await this.simctl.setPasteboard(state.deviceId, text)
-            if (state.softKeyboardVisible) {
-              state.softKeyboardVisible = false
-              await this.simctl.hideSoftwareKeyboard(state.deviceId).catch(() => {})
-            }
-            // Throwing routes into the input:type-error below. Without it a dropped chord still
-            // answers input:type-done: the text sits on the device pasteboard, nothing was pasted
-            // into the app, and the caller moves on. Unlike the copy path in clipboard:read there
-            // is no pasteboard deadline here to fail loudly in its place.
-            if (!state.touchHelper?.sendKey(KEY_CODE_MAP['KeyV'], MODIFIER_BITS['MetaLeft'])) {
-              throw new PlatformError('Cannot paste the text — no input channel to the device')
-            }
-            // The chord is sent, not read: the app reads the pasteboard when it handles it, and restoring
-            // sooner pastes the old contents instead. Measured against host load, not against an app whose main
-            // thread is stalled past the wait plus the restore's own pbcopy: there it would paste `before`.
-            await new Promise((r) => setTimeout(r, PASTE_SETTLE_MS))
-          } finally {
-            await this.restorePasteboard(state.deviceId, before)
+          if (this.multiPanelDevices.has(state.deviceId)) {
+            throw new PlatformError('On-screen keyboard typing is not verified for multi-panel simulators')
           }
+          await typeOnScreenKeyboard(text, {
+            show: async () => {
+              await this.simctl.showSoftwareKeyboard(state.deviceId)
+              state.softKeyboardVisible = true
+            },
+            read: async () => {
+              const bundleId = this.lastBundleIds.get(state.deviceId)
+              if (!bundleId) throw new PlatformError('No foreground app is available to read the software keyboard')
+              const [keyboard, language] = await Promise.all([
+                this.uiTreeReader.readKeyboardKeys(state.deviceId, bundleId),
+                this.simctl.keyboardLanguage(state.deviceId),
+              ])
+              return { shown: keyboard.shown, language, keys: keyboard.keys }
+            },
+            tap: async (key) => {
+              const x = key.frame.x + key.frame.width / 2
+              const y = key.frame.y + key.frame.height / 2
+              if (!state.touchHelper?.touchStart(x, y)) {
+                throw new PlatformError('Cannot tap a software keyboard key — no input channel to the device')
+              }
+              if (!await state.touchHelper.touchEndAfterMinContact()) {
+                throw new PlatformError('The device rejected a software keyboard key tap')
+              }
+            },
+          }, 'en_US@sw=QWERTY;hw=Automatic')
         }
-        // Ack on completion so a following input step (e.g. pressKey Enter) is
-        // only sent after the paste has actually landed.
-        // Shares the clipboard queue: this writes the pasteboard, so running it alongside a
-        // clipboard:read would overwrite that read's sentinel and be returned as "copied".
-        this.clipboardQueue(state.deviceId, doType)
+        doType()
           .then(() => this.sendMsg({ type: 'input:type-done', sessionId, requestId }))
           .catch((e: unknown) => {
             const message = e instanceof Error ? e.message : String(e)
-            logger.error('input:type (pbcopy+paste) failed:', e)
+            logger.error('input:type failed:', e)
             this.sendMsg({ type: 'input:type-error', sessionId, requestId, message })
           })
         break

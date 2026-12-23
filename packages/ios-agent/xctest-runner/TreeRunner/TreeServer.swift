@@ -174,8 +174,11 @@ final class TreeServer {
             let element = query.element(boundBy: i)
             guard let frame = clipped(element.frame, to: window) else { continue }
             onScreen += 1
-            // Double, not CGFloat: Xcode 26.6 refused a CGFloat for the tuple's Double below and the runner failed to build.
-            let d = Double(abs(frame.minX - want.minX) + abs(frame.minY - want.minY) + abs(frame.width - want.width) + abs(frame.height - want.height))
+            let dx = abs(frame.minX - want.minX)
+            let dy = abs(frame.minY - want.minY)
+            let dw = abs(frame.width - want.width)
+            let dh = abs(frame.height - want.height)
+            let d = Double(dx + dy + dw + dh)
             if let b = best, d >= b.distance { runnerUp = min(runnerUp, d); continue }
             if let b = best { runnerUp = b.distance }
             best = (element, frame, d)
@@ -243,10 +246,8 @@ final class TreeServer {
         return json(out)
     }
 
-    /// The soft keyboard, as fractions of the app's window in its interface orientation (the tree's space), with that
-    /// orientation so the host can turn it into the framebuffer a touch lands in. Its bottom row (globe, dictation) sits
-    /// below the `Keyboard` element (measured), so the rect runs to the window's bottom edge. Not shown with a hardware
-    /// keyboard connected, where there is no soft one.
+    /// The soft keyboard and its keys, as fractions of the app's window in its interface orientation (the tree's
+    /// space), with that orientation so the host can turn them into the framebuffer a touch lands in.
     private static func keyboard(_ app: XCUIApplication) -> [String: Any] {
         let orientation = Self.interfaceOrientation(app)
         guard app.state == .runningForeground else { return ["shown": NSNull(), "orientation": orientation] }
@@ -262,7 +263,21 @@ final class TreeServer {
             "width": Double(frame.width / window.width),
             "height": Double((window.maxY - top) / window.height),
         ]
-        return ["shown": true, "rect": rect, "orientation": orientation]
+        let keys = element.keys.allElementsBoundByIndex.compactMap { key -> [String: Any]? in
+            let keyFrame = key.frame
+            guard !key.label.isEmpty, !keyFrame.isEmpty else { return nil }
+            return [
+                "label": key.label,
+                "frame": [
+                    "x": Double((keyFrame.minX - window.minX) / window.width),
+                    "y": Double((keyFrame.minY - window.minY) / window.height),
+                    "width": Double(keyFrame.width / window.width),
+                    "height": Double(keyFrame.height / window.height),
+                ],
+                "selected": key.isSelected,
+            ]
+        }
+        return ["shown": true, "rect": rect, "orientation": orientation, "keys": keys]
     }
 
     private static func json(_ object: [String: Any]) -> String {

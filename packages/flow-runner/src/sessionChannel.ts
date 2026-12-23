@@ -17,7 +17,7 @@ import { PERMANENT_QUERY_STATUSES } from './uiTreeRead.js'
 export type KeyboardSetOutcome = 'done' | 'unsupported' | 'keyboard-hidden' | 'failed'
 
 // An input ack is a local round trip — the agent answers from its own dispatch, not from the device, which
-// HID is fire-and-forget about. Generous next to `typeText`'s 15s because that one drives a paste handshake
+// HID is fire-and-forget about. Generous next to `typeText`'s 15s because that one drives a keyboard-input handshake
 // on the device; this one only has to cross the relay.
 const INPUT_ACK_TIMEOUT_MS = 10_000
 
@@ -534,8 +534,8 @@ export abstract class SessionChannel {
     }
   }
 
-  /** Paste `text` into the focused field, as the dashboard's paste does: written to the device's clipboard, then
-   *  pasted. A replayed paste, never a flow step — `inputText` types through the agent's own handshake. */
+  /** Paste `text` into the focused field through the device clipboard. Flow Capture replays recorded paste steps
+   *  through `typeText` instead. */
   async pasteText(sessionId: string, text: string): Promise<void> {
     const requestId = newRequestId()
     this.send({ type: 'clipboard:write', sessionId, requestId, payload: { text, pasteAfter: true } })
