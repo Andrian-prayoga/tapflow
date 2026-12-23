@@ -30,6 +30,7 @@ import {
 import { cn } from '@/lib/utils';
 import { PLATFORM_LABEL, STATUS_TONE, buildLabel } from '@/lib/build-format';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { SearchInput } from '@/components/ui/search-input';
@@ -127,6 +128,23 @@ function QASessionPage() {
     deviceSearch, setDeviceSearch, versionedDevices, deviceGroups, hiddenCount, showHidden, setShowHidden,
     resetMode, setResetMode, appliedResetMode, consumeResetMode, fullResetSupported,
   } = useDeviceSelector(selectedSession, os, isAdmin);
+
+  const [keepAppState, setKeepAppState] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('tapflow:keepAppState') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const updateKeepAppState = useCallback((checked: boolean) => {
+    setKeepAppState(checked);
+    if (checked) setResetMode('app-only');
+    try {
+      window.localStorage.setItem('tapflow:keepAppState', String(checked));
+    } catch {
+      // Ignore storage failures in private browsing or restricted contexts.
+    }
+  }, [setResetMode]);
 
   const allDevices = sessions.flatMap((s) => s.devices);
   const selectedDevice = allDevices.find((d) => d.id === deviceId);
@@ -359,6 +377,7 @@ function QASessionPage() {
                 buildId={build?.id}
                 resume={resumed}
                 resetMode={resumed ? 'app-only' : appliedResetMode}
+                keepAppState={!resumed && appliedResetMode !== 'full-erase' && keepAppState}
                 onRecordingUploaded={handleRecordingUploaded}
                 onSessionEnded={onSessionEnded}
                 capturingSteps={me?.flowCapture}
@@ -406,43 +425,73 @@ function QASessionPage() {
                     </Label>
                   </div>
                 )}
-                {/* Absent rather than disabled where nothing acts on it (#447). A disabled control
-                    owes the user a reason, and the only channel here is the tooltip — which does
-                    not reach touch at all. Showing nothing beats showing a switch that erases
-                    nothing and cannot say why. */}
-                {fullResetSupported && (
+                <div className="ml-auto flex items-center gap-4 shrink-0">
                   <TooltipProvider>
                     <Tooltip>
-                      {/* The whole control is the trigger, not the label alone: a label cannot take
-                          focus, so a tooltip hung on it is hover-only and the keyboard never sees
-                          what this switch destroys. Focus bubbles, so tabbing to the Switch opens
-                          it — and the Switch keeps its own `data-state`, which is the only thing
-                          colouring its track. */}
                       <TooltipTrigger asChild>
-                        <div className="ml-auto flex items-center gap-2 shrink-0">
-                          <Label htmlFor="reset-mode" className="text-sm cursor-pointer whitespace-nowrap">
-                            Full reset
-                          </Label>
-                          {/* Said unconditionally for anyone reading the toolbar rather than
-                              hovering it — Radix attaches the tooltip's own aria-describedby only
-                              while it is open, and on touch it never opens at all. */}
-                          <span id="reset-mode-desc" className="sr-only">
-                            When on, erases all data on the next device you pick
-                          </span>
-                          <Switch
-                            id="reset-mode"
-                            aria-describedby="reset-mode-desc"
-                            checked={resetMode === 'full-erase'}
-                            onCheckedChange={(checked) => setResetMode(checked ? 'full-erase' : 'app-only')}
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Checkbox
+                            id="keep-app-state"
+                            aria-describedby="keep-app-state-desc"
+                            checked={keepAppState && resetMode !== 'full-erase'}
+                            onCheckedChange={(checked) => updateKeepAppState(checked === true)}
                           />
+                          <Label htmlFor="keep-app-state" className="text-sm cursor-pointer whitespace-nowrap">
+                            Keep app state
+                          </Label>
+                          <span id="keep-app-state-desc" className="sr-only">
+                            When on, skips reinstalling the app so existing login and app data stay intact
+                          </span>
                         </div>
                       </TooltipTrigger>
                       <TooltipContent>
-                        {resetMode === 'full-erase' ? 'Erase all data on the next device you pick' : 'Keep existing data'}
+                        {keepAppState && resetMode !== 'full-erase'
+                          ? 'Skip reinstall — keep existing app & login state'
+                          : 'Reinstall app cleanly on launch (resets app state)'}
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
-                )}
+                  {/* Absent rather than disabled where nothing acts on it (#447). A disabled control
+                      owes the user a reason, and the only channel here is the tooltip — which does
+                      not reach touch at all. Showing nothing beats showing a switch that erases
+                      nothing and cannot say why. */}
+                  {fullResetSupported && (
+                    <TooltipProvider>
+                      <Tooltip>
+                        {/* The whole control is the trigger, not the label alone: a label cannot take
+                            focus, so a tooltip hung on it is hover-only and the keyboard never sees
+                            what this switch destroys. Focus bubbles, so tabbing to the Switch opens
+                            it — and the Switch keeps its own `data-state`, which is the only thing
+                            colouring its track. */}
+                        <TooltipTrigger asChild>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Label htmlFor="reset-mode" className="text-sm cursor-pointer whitespace-nowrap">
+                              Full reset
+                            </Label>
+                            {/* Said unconditionally for anyone reading the toolbar rather than
+                                hovering it — Radix attaches the tooltip's own aria-describedby only
+                                while it is open, and on touch it never opens at all. */}
+                            <span id="reset-mode-desc" className="sr-only">
+                              When on, erases all data on the next device you pick
+                            </span>
+                            <Switch
+                              id="reset-mode"
+                              aria-describedby="reset-mode-desc"
+                              checked={resetMode === 'full-erase'}
+                              onCheckedChange={(checked) => {
+                                setResetMode(checked ? 'full-erase' : 'app-only');
+                                if (checked) updateKeepAppState(false);
+                              }}
+                            />
+                          </div>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {resetMode === 'full-erase' ? 'Erase all data on the next device you pick' : 'Keep existing device data'}
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  )}
+                </div>
               </div>
 
               {versionedDevices.length === 0 ? (
@@ -468,7 +517,7 @@ function QASessionPage() {
                     // booted and is still refused.
                     const needsMemory = selectedSession?.admission.memoryRefuses.includes(d.id) ?? false
                     // **Says who is driving an AI-held device, and offers no way in.** Watching an AI session
-                    // is for the person who started it, through the link their coding agent hands them; the
+                    // is for the person who started it, through the link their AI agent hands them; the
                     // device list only explains why the device is taken.
                     // A dropped session waiting for its owner (#1087). The tester's own resumes it; someone else's asks first.
                     const yours = d.waiting?.yours === true

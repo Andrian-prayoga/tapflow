@@ -48,15 +48,16 @@ describe('replayStep', () => {
     await outcome
   })
 
-  it('gives up waiting on the select-all before replaced text when the replay is stopped', async () => {
+  it('types the captured text without waiting on select-all, even when the field was read whole', async () => {
     const [text] = segment(recorded([[1000, { type: 'input:key', requestId: 'k', payload: { code: 'KeyA', modifiers: 0 } }]]))
     const ch = new MemoryChannel()
-    ch.ack = null
+    ch.typeAck = null
     const stop = new AbortController()
     const done = replayStep(ch, 'now', { ...text!, replace: true } as RawStep, stop.signal)
     const outcome = expect(done).rejects.toBeDefined()
     stop.abort()
     await outcome
+    expect(ch.sent.map((s) => s.msg.type)).toEqual(['input:type'])
   })
 
   // Review of #1145: the one input left waiting out its ack on Stop.
@@ -185,12 +186,12 @@ describe('replayStep', () => {
     expect(ch.sent.map((s) => s.msg)).toEqual([{ type: 'input:type', sessionId: 's', requestId: expect.any(String), payload: { text: 'ab' } }])
   })
 
-  it('sends the keys as recorded when the device refuses the text', async () => {
+  it('does not replay recorded keyboard events when the device refuses text typing', async () => {
     const [text] = typed()
     const ch = new MemoryChannel()
     ch.typeAck = 'error'
-    await expect(replayStep(ch, 's', text!)).resolves.toBe('replayed')
-    expect(ch.sent.map((s) => s.msg.type)).toEqual(['input:type', 'input:key', 'input:key'])
+    await expect(replayStep(ch, 's', text!)).rejects.toBeInstanceOf(InputRefusedError)
+    expect(ch.sent.map((s) => s.msg.type)).toEqual(['input:type'])
   })
 
   it('does not fall back to keys when the text was not refused but lost, so the failure is the connection\'s', async () => {
@@ -203,15 +204,16 @@ describe('replayStep', () => {
     expect(ch.sent.map((s) => s.msg.type)).toEqual(['input:type'])
   })
 
-  // #1135: a device that cannot select would take the text after what the field holds; the flow's step fails there too.
-  it('stops at a select-all the device cannot press, typing nothing', async () => {
+  it('does not select all before typing a captured field value', async () => {
     const [typed] = segment(recorded([[0, { type: 'input:key', requestId: 'a', payload: { code: 'KeyA', modifiers: 0 } }]]))
     const read = { ...typed!, kind: 'text', text: '안녕', replace: true } as RawStep
     const ch = new MemoryChannel()
     ch.ack = 'error'
     ch.ackReason = 'unsupported'
-    await expect(replayStep(ch, 's', read)).rejects.toThrow(/cannot select what a field holds/)
-    expect(ch.sent.map((s) => s.msg.type)).toEqual(['input:key'])
+    await expect(replayStep(ch, 's', read)).resolves.toBe('replayed')
+    expect(ch.sent.map((s) => s.msg)).toEqual([
+      { type: 'input:type', sessionId: 's', requestId: expect.any(String), payload: { text: '안녕' } },
+    ])
   })
 
   it('sends no touches in place of text typed on the soft keyboard when the device refuses the text', async () => {
@@ -235,22 +237,31 @@ describe('replayStep', () => {
     expect(ch.sent.map((s) => s.msg)).toEqual([{ type: 'input:key', sessionId: 's', requestId: expect.any(String), payload: { code: 'ImeAction', modifiers: 0 } }])
   })
 
-  it('replaces what a field holds with the value the relay read, selecting it first as the exported step does', async () => {
+  it('types the field value the relay read without selecting the field contents', async () => {
     const [typed] = segment(recorded([[0, { type: 'input:key', requestId: 'a', payload: { code: 'KeyA', modifiers: 0 } }]]))
     const read = { ...typed!, kind: 'text', text: '안녕', replace: true } as RawStep
     const ch = new MemoryChannel()
     await expect(replayStep(ch, 's', read)).resolves.toBe('replayed')
     expect(ch.sent.map((s) => s.msg)).toEqual([
-      { type: 'input:key', sessionId: 's', requestId: expect.any(String), payload: { code: 'KeyA', modifiers: 0x08 } },
       { type: 'input:type', sessionId: 's', requestId: expect.any(String), payload: { text: '안녕' } },
     ])
   })
 
-  it('pastes through the clipboard, as the person did', async () => {
+  it('types text captured from a paste through the keyboard input path', async () => {
     const [paste] = segment(recorded([[0, { type: 'clipboard:write', requestId: 'c', payload: { text: 'Kim', pasteAfter: true } }]]))
     const ch = new MemoryChannel()
     await expect(replayStep(ch, 's', paste!)).resolves.toBe('replayed')
-    expect(ch.sent[0]!.msg).toMatchObject({ type: 'clipboard:write', payload: { text: 'Kim', pasteAfter: true } })
+    expect(ch.sent.map((s) => s.msg)).toEqual([
+      { type: 'input:type', sessionId: 's', requestId: expect.any(String), payload: { text: 'Kim' } },
+    ])
+  })
+
+  it('does not fall back to pasting when keyboard typing refuses captured paste text', async () => {
+    const [paste] = segment(recorded([[0, { type: 'clipboard:write', requestId: 'c', payload: { text: '한글', pasteAfter: true } }]]))
+    const ch = new MemoryChannel()
+    ch.typeAck = 'error'
+    await expect(replayStep(ch, 's', paste!)).rejects.toBeInstanceOf(InputRefusedError)
+    expect(ch.sent.map((s) => s.msg.type)).toEqual(['input:type'])
   })
 
   it('sends nothing for a refused input, a network switch or a cut', async () => {

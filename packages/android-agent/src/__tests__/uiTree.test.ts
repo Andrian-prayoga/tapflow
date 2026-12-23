@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseUiAutomatorDump } from '../uiTree.js'
+import { dumpRootFloats, parseUiAutomatorDump, parseUiAutomatorTree } from '../uiTree.js'
 
 const attrs = (over: Record<string, string> = {}): string => {
   const base: Record<string, string> = {
@@ -54,6 +54,35 @@ describe('parseUiAutomatorDump', () => {
       `</node>\n</hierarchy>`
     const [el] = parseUiAutomatorDump(xml)
     expect(el.frame).toEqual({ x: 0.25, y: 0.25, width: 0.5, height: 0.5 })
+  })
+
+  // Measured on Pixel_9_tapflow (Android 14): with an AlertDialog in front the dump's root is the dialog's window.
+  const dialog =
+    `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n` +
+    `<hierarchy rotation="0">\n` +
+    `<node ${attrs({ class: 'android.widget.FrameLayout', bounds: '[28,955][1052,1469]' })}>\n` +
+    `<node ${attrs({ class: 'android.widget.Button', text: 'OK', clickable: 'true', bounds: '[830,1290][1000,1410]' })} />\n` +
+    `</node>\n</hierarchy>`
+
+  it('places a dialog\'s elements on the screen, by the screen\'s size, when the dialog\'s window is the root', () => {
+    expect(dumpRootFloats(dialog)).toBe(true)
+    const [ok] = parseUiAutomatorDump(dialog, { width: 1080, height: 2424 })
+    expect(round(ok!.frame!.y + ok!.frame!.height / 2)).toBeCloseTo(1350 / 2424, 3)
+    expect(round(ok!.frame!.x + ok!.frame!.width / 2)).toBeCloseTo(915 / 1080, 3)
+  })
+
+  // Pre-PR review: a size read across a turn (portrait) for a landscape dialog would clip the dump; the root decides.
+  it('keeps the root\'s size when the dialog does not fit the size it is given', () => {
+    const landscape = dialog.replace('[28,955][1052,1469]', '[600,100][1800,980]').replace('[830,1290][1000,1410]', '[1500,800][1700,950]')
+    const [ok] = parseUiAutomatorDump(landscape, { width: 1080, height: 2424 })
+    expect(round(ok!.frame!.x + ok!.frame!.width / 2)).toBeCloseTo(1600 / 1800, 3)
+  })
+
+  it('keeps the root\'s size for a dump of the screen, whatever size it is given', () => {
+    expect(dumpRootFloats(wrap(''))).toBe(false)
+    const xml = wrap(`<node ${attrs({ class: 'android.widget.Button', text: 'Login', clickable: 'true', bounds: '[270,1200][810,1350]' })} />`)
+    // A size from before a turn must not stretch a dump the root already says the shape of.
+    expect(parseUiAutomatorDump(xml, { width: 2400, height: 1080 })[0]!.frame).toEqual({ x: 0.25, y: 0.5, width: 0.5, height: 0.0625 })
   })
 
   it('keeps text-bearing and interactive nodes, drops inert containers and zero-area nodes', () => {
@@ -260,3 +289,25 @@ describe('secure and focused', () => {
   })
 })
 
+
+// The tree's aspect (#1196): the height ÷ width of the size its frames were divided by, so a frame's own shape can be
+// read in pixels. The floating dialog has three different ratios — the screen's, the root's extents (x2/y2) and the
+// dialog's own — so a basis taken from the wrong one shows.
+describe('parseUiAutomatorTree aspect', () => {
+  it('is the root\'s, upright and turned', () => {
+    expect(parseUiAutomatorTree(wrap('')).aspect).toBeCloseTo(2400 / 1080, 4)
+    const landscape = wrap('').replace('[0,0][1080,2400]', '[0,0][2400,1080]')
+    expect(parseUiAutomatorTree(landscape).aspect).toBeCloseTo(1080 / 2400, 4)
+  })
+
+  it('is the screen\'s when a dialog floats and its elements are placed on the screen', () => {
+    const dialog =
+      `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<hierarchy rotation="0">\n` +
+      `<node ${attrs({ class: 'android.widget.FrameLayout', bounds: '[28,955][1052,1469]' })}>\n` +
+      `<node ${attrs({ class: 'android.widget.Button', text: 'OK', clickable: 'true', bounds: '[830,1290][1000,1410]' })} />\n` +
+      `</node>\n</hierarchy>`
+    const read = parseUiAutomatorTree(dialog, { width: 1080, height: 2424 })
+    expect(read.aspect).toBeCloseTo(2424 / 1080, 4)
+    expect(read.elements).toEqual(parseUiAutomatorDump(dialog, { width: 1080, height: 2424 }))
+  })
+})

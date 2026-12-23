@@ -4,10 +4,11 @@ import { createHash, randomUUID } from 'crypto'
 import { readdirSync, readFileSync, writeFileSync } from 'fs'
 import { join, relative } from 'path'
 import type { UIElement } from '@tapflowio/agent-core'
+import type { OnScreenKeyboardKey } from '@tapflowio/agent-core/utils'
 import type { FieldReadReason, FocusedField, KeyboardState, ReachResult, ReachTarget } from '@tapflowio/protocol'
 import { toFramePoint } from '@tapflowio/protocol/screen'
 import { createLogger, PlatformError } from '@tapflowio/agent-core'
-import { parseTreeText, splitInterfaceTurn } from './xcuiTree.js'
+import { parseTreeTextWithAspect, splitInterfaceTurn } from './xcuiTree.js'
 
 const logger = createLogger('ios-agent:xcui-tree')
 const execFileAsync = promisify(execFile)
@@ -369,8 +370,55 @@ export class XCUITreeReader {
     return (await this.readWithTurn(udid, bundleId)).elements
   }
 
+  async readKeyboardKeys(udid: string, bundleId: string): Promise<{ shown: boolean; keys: OnScreenKeyboardKey[] }> {
+    if (!bundleId) throw new PlatformError('Software keyboard query needs a foreground app — launch an app first')
+    this.begin(udid)
+    try {
+      const handle = await this.ensureRunner(udid)
+      const response = await fetch(`http://localhost:${handle.port}/keyboard?bundleId=${encodeURIComponent(bundleId)}`, {
+        signal: AbortSignal.timeout(5_000),
+      })
+      if (!response.ok) throw new PlatformError(`The keyboard runner answered ${response.status}`)
+      const body: unknown = await response.json()
+      if (typeof body !== 'object' || body === null) throw new PlatformError('The keyboard runner returned an invalid response')
+      const value = body as Record<string, unknown>
+      if (value['shown'] === false) return { shown: false, keys: [] }
+      if (value['shown'] !== true) throw new PlatformError('The keyboard runner could not confirm keyboard visibility')
+      const turn = ORIENTATION_TURN[value['orientation'] as 1 | 2 | 3 | 4]
+      if (turn === undefined) throw new PlatformError('The keyboard runner could not confirm screen orientation')
+      if (!Array.isArray(value['keys'])) throw new PlatformError('The keyboard runner did not return visible keys')
+      const keys = value['keys'].flatMap((raw): OnScreenKeyboardKey[] => {
+        if (typeof raw !== 'object' || raw === null) return []
+        const key = raw as Record<string, unknown>
+        const frame = key['frame'] as Record<string, unknown> | undefined
+        if (typeof key['label'] !== 'string' || !frame ||
+          !['x', 'y', 'width', 'height'].every((name) => typeof frame[name] === 'number')) return []
+        const x = frame['x'] as number
+        const y = frame['y'] as number
+        const width = frame['width'] as number
+        const height = frame['height'] as number
+        if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > 1 || y + height > 1) return []
+        const topLeft = toFramePoint(turn, [x, y])
+        const bottomRight = toFramePoint(turn, [x + width, y + height])
+        return [{
+          label: key['label'],
+          frame: {
+            x: Math.min(topLeft[0], bottomRight[0]),
+            y: Math.min(topLeft[1], bottomRight[1]),
+            width: Math.abs(topLeft[0] - bottomRight[0]),
+            height: Math.abs(topLeft[1] - bottomRight[1]),
+          },
+          ...(typeof key['selected'] === 'boolean' ? { selected: key['selected'] } : {}),
+        }]
+      })
+      return { shown: true, keys }
+    } finally {
+      this.end(udid)
+    }
+  }
+
   /** The tree with the app's interface turn the runner read beside it (`UiTreeResponse.interfaceTurn`). */
-  async readWithTurn(udid: string, bundleId: string): Promise<{ elements: UIElement[]; interfaceTurn?: 0 | 90 | 180 | 270 }> {
+  async readWithTurn(udid: string, bundleId: string): Promise<{ elements: UIElement[]; interfaceTurn?: 0 | 90 | 180 | 270; aspect?: number }> {
     if (!bundleId) throw new PlatformError('UI tree query needs a foreground app — launch an app first')
     this.begin(udid)
     try {
@@ -380,7 +428,7 @@ export class XCUITreeReader {
     }
   }
 
-  private async readTree(udid: string, bundleId: string): Promise<{ elements: UIElement[]; interfaceTurn?: 0 | 90 | 180 | 270 }> {
+  private async readTree(udid: string, bundleId: string): Promise<{ elements: UIElement[]; interfaceTurn?: 0 | 90 | 180 | 270; aspect?: number }> {
     const handle = await this.ensureRunner(udid)
     let text: string
     try {
@@ -402,10 +450,10 @@ export class XCUITreeReader {
     // `DeviceAgent.launchApp`). Turning it into an empty tree would make every launch read as ready at once.
     const { body, interfaceTurn } = splitInterfaceTurn(text)
     if (!body.includes('Element subtree:') && !body.includes('Application,')) {
-      throw new PlatformError(`tree runner returned an unexpected response for ${bundleId} — is the app running in the foreground?`)
+      throw new PlatformError(`the screen of ${bundleId} is not readable yet — it may still be starting, or not be in front; read it again in a moment, and if it persists launch the app again`)
     }
-    const elements = parseTreeText(body)
-    return interfaceTurn === undefined ? { elements } : { elements, interfaceTurn }
+    const { elements, aspect } = parseTreeTextWithAspect(body)
+    return { elements, ...(interfaceTurn !== undefined ? { interfaceTurn } : {}), ...(aspect !== undefined ? { aspect } : {}) }
   }
 
   /**

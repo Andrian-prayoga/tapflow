@@ -70,7 +70,7 @@ Build a flow that signs in with an email and password and confirms the orders li
 Drive the app to verify it works, then save the verified sequence to .tapflow/flows/login-smoke.yaml.
 ```
 
-The agent reads screen elements with `query_ui_tree`, drives them with `tap` and `type_text` to confirm the scenario, then saves it as a selector-based flow. That flow then replays deterministically in CI.
+The agent reads screen elements with `query_ui_tree`, drives them with `tap` and `type_text` to confirm the scenario, then saves it as a selector-based flow. `type_text` supports printable ASCII with a confirmed English (US) QWERTY layout; Android emulators also need the gRPC keyboard channel. See the [MCP tool reference](/automation/mcp-server) for details. That flow then replays deterministically in CI.
 
 ## Replaying verified scenarios with run_flow
 

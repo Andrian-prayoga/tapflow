@@ -29,11 +29,12 @@ describe('Make secret', () => {
   it('takes the value out of the file and keeps it for Verify, under a name no secret has', () => {
     const made = reduce(edit, { type: 'make-secret', index: 1 })
     const edited = editedCapture(made)!
-    expect(edited.steps[1]!.step).toEqual({ type: 'inputSecret', name: 'SECRET', replace: true })
+    expect(edited.steps[1]!.step).toEqual({ type: 'inputSecret', name: 'SECRET' })
     expect(edited.secrets).toMatchObject({ SECRET: '4111111111111111' })
     const yaml = yamlOf(flowOf(made, 'com.example')!)
     expect(yaml).not.toContain('4111111111111111')
     expect(yaml).toContain('secret: SECRET')
+    expect(yaml).not.toContain('replace:')
     // A different flow now: the last verification no longer says anything about it.
     expect(made.verify).toBeNull()
     const both = reduce(made, { type: 'make-secret', index: 4 })
@@ -44,7 +45,7 @@ describe('Make secret', () => {
     const renamed = reduce(reduce(edit, { type: 'make-secret', index: 1 }), { type: 'rename-secret', from: 'SECRET', to: 'CARD' })
     expect(editedCapture(renamed)!.secrets).toMatchObject({ CARD: '4111111111111111' })
     const kept = reduce(renamed, { type: 'keep-as-text', index: 1 })
-    expect(editedCapture(kept)!.steps[1]!.step).toEqual({ type: 'inputText', text: '4111111111111111', replace: true })
+    expect(editedCapture(kept)!.steps[1]!.step).toEqual({ type: 'inputText', text: '4111111111111111' })
     expect(kept.renamed).toEqual({})
   })
 
@@ -76,7 +77,7 @@ describe('one secret for one value', () => {
     const joined = reduce(edit, { type: 'rename-secret', from: 'PASSWORD_2', to: 'PASSWORD' })
     const edited = editedCapture(joined)!
     expect(edited.steps.slice(2, 4).map((s) => s.step)).toEqual([
-      { type: 'inputSecret', name: 'PASSWORD', replace: true }, { type: 'inputSecret', name: 'PASSWORD', replace: true },
+      { type: 'inputSecret', name: 'PASSWORD' }, { type: 'inputSecret', name: 'PASSWORD' },
     ])
     expect(edited.secrets).toEqual({ PASSWORD: 'hunter2!' })
     const later = editedCapture(reduce(joined, { type: 'rename-secret', from: 'PASSWORD', to: 'LOGIN' }))!

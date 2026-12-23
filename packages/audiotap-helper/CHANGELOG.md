@@ -1,5 +1,28 @@
 # @tapflowio/audiotap-helper
 
+## 0.3.19
+
+### Patch Changes
+
+- Updated dependencies [a86e16f]
+- Updated dependencies [14a2bff]
+- Updated dependencies [d0e49ea]
+- Updated dependencies [b06df9c]
+- Updated dependencies [b21f873]
+  - @tapflowio/agent-core@0.34.0
+
+## 0.3.18
+
+### Patch Changes
+
+- Updated dependencies [3b600c8]
+- Updated dependencies [f4f59a5]
+- Updated dependencies [6b8bb08]
+- Updated dependencies [dca8ae8]
+- Updated dependencies [bee37cc]
+- Updated dependencies [24a5629]
+  - @tapflowio/agent-core@0.33.0
+
 ## 0.3.17
 
 ### Patch Changes

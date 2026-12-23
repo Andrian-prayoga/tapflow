@@ -134,7 +134,7 @@ MCP를 지원하는 클라이언트라면 모두 tapflow를 사용할 수 있습
 | `query_ui_tree` | 화면 UI를 구조화된 접근성 트리로 조회 (role·label·identifier·frame) |
 | `tap` | `element`(`query_ui_tree`의 identifier나 label)를 주면 기기가 그 요소에 닿는다고 답한 지점을 누릅니다. 탭 바나 시트가 frame 중앙을 가려도 요소를 누릅니다. 요소 자체가 가려져 있으면 무엇에 가렸는지 알리며 실패합니다. 트리에 이름이 없는 곳은 스크린샷 좌표로 누릅니다. `holdMs`를 주면 그 시간 동안 누른 채로 유지(길게 누르기). Android adb fallback에서는 최신 에이전트가 필요합니다. [요소 길게 누르기](/ko/automation/flows#holding-an-element)를 보세요 |
 | `swipe` | 스와이프 |
-| `type_text` | 텍스트 입력 |
+| `type_text` | 시뮬레이터·에뮬레이터 키보드 이벤트로 포커스된 칸에 인쇄 가능한 ASCII를 입력합니다. 확인된 English (US) QWERTY 레이아웃이 필요하며 Android 에뮬레이터는 gRPC 키보드 채널도 필요합니다. 다른 문자, 확인되지 않거나 다른 레이아웃, 사용할 수 없는 채널이면 붙여넣기나 텍스트 주입으로 대체하지 않고 실패합니다. |
 | `press_key` | 키보드 키 입력 |
 | `press_button` | 하드웨어 버튼 입력 (홈, 잠금 등) |
 | `install_app` | 앱 설치 |

@@ -6,6 +6,7 @@ export { parseFlow, keyModifierBits, isSecretName } from './schema.js'
 export type { Flow, Step, Selector, ScrollDirection, KeyModifier, Viewport } from './schema.js'
 export type { StepExpect, EffectAnchor } from './effect.js'
 export { EffectWatch, agreedEffect } from './effect.js'
+export { holdStill, HOLD_FRAME_MS, HOLD_WOBBLE, MAX_HOLD_MS } from './hold.js'
 export { runFlow, waitForStableScreen, missingSecret, missingSecretMessage, matchSelector, activityLabel, refusedFlow } from './engine.js'
 export type { FlowDriver, FlowResult, StepResult, EngineOptions, SelectorSuggestion, PinchFingers } from './engine.js'
 export { unavailableButton, unavailableButtonMessage } from './platformCheck.js'
@@ -22,3 +23,5 @@ export { SocketFlowDriver, reachTargetOf } from './SocketFlowDriver.js'
 export type { SessionDevice } from './SocketFlowDriver.js'
 // Flow Capture (#1125): a capture's record turned into a flow, for the dashboard's dialog.
 export * from './capture/index.js'
+// QA Toolkit (adapted from mobile-agent-testers): a11y audit, color filters, personas, guardrails, triage, compare, crawler, map diff.
+export * from './qa/index.js'

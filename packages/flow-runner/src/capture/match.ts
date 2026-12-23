@@ -2,7 +2,9 @@ import type { DevicePosture, ObservedElement, PointSpace, ReachResult, TouchObse
 import type { InterfaceTurn } from '@tapflowio/protocol/screen'
 import type { ScrollDirection, Selector, Step } from '../schema.js'
 import type { StepExpect } from '../effect.js'
+import { progress } from '../scrollProgress.js'
 import { matchSelector } from '../selector.js'
+import { visible } from '../unseen.js'
 import { selectorFor } from '../suggest.js'
 import { modifierNames } from './keys.js'
 import { LONG_PRESS_MS, TAP_SLOP, type Point, type RawStep } from './segment.js'
@@ -20,6 +22,9 @@ export interface MatchContext {
    *  the screen Android draws, for a point sent in the frame's space (Android body mode). The chrome recorded beside
    *  the step lags a turn by up to 3.6 s and must not be used for this. */
   frameTurn?: 0 | 90 | 180 | 270
+  /** The height ÷ width of the space `tree`'s frames are fractions of, from the same read (`UiTreeResponse.aspect`).
+   *  Absent when the agent did not say: a phone held upright is assumed. */
+  screenAspect?: number
   /** The device's orientation once a rotate step has settled (`chromeOrientation` of its chrome). */
   orientationAfter?: 'portrait' | 'landscape' | 'upside-down'
   /** The device's postures, most closed first (`device:postures`). */
@@ -32,7 +37,12 @@ export interface MatchContext {
 
 export type SkipReason =
   | 'refused' | 'hold-drag' | 'held-button' | 'too-long' | 'no-pinch'
-  | 'orientation-unknown' | 'posture-between'
+  /** The device did not say which way a rotate left it: no chrome showed the turn in time, or its chrome cannot say
+   *  (a multi-panel iOS device, Android without a body turn). */
+  | 'orientation-unknown'
+  /** The device ended up upside down, which a flow's `setOrientation` cannot turn it to. */
+  | 'orientation-upside-down'
+  | 'posture-between'
   /** The run installs and resets the app itself (`--build`, and the reset it does by default). */
   | 'install'
   | 'network' | 'cut' | 'keyboard'
@@ -45,6 +55,8 @@ export type SkipReason =
   /** The app did not respond to it when it was recorded (`TouchObservation.acted === false`), and the person left it
    *  out at the end of Match (`noResponseTaps`, `leaveOut`). */
   | 'no-response'
+  /** Its name holds a value typed as a secret and it has no unnamed form to fall back to (`withoutSecretNames`). */
+  | 'holds-secret'
 
 export type FragileReason =
   /** Tapped where the tree names no element. */
@@ -59,12 +71,14 @@ export type FragileReason =
   /** Typed on a device whose agent reads fields, but no read of this one was usable — typed too fast before the next
    *  input, or the field changed under it — so the text is the keys read on a US layout, a guess on iOS (#1135). */
   | 'field-unread'
-  /** The soft keyboard may have been up around the touch and its reads could not say whether it was on a key (#1135). Replayed as
-   *  a tap: one on a key would type, which a following `replace` overwrites. */
+  /** The soft keyboard may have been up around the touch and its reads could not say whether it was on a key (#1135).
+   *  Replayed as a tap: one on a key would type before the following text step. */
   | 'keyboard-unknown'
   /** A touch made while the screen the tap before it brought was still coming (`madeMidTransition`), whose effect the
    *  app did not report: replayed, but it may now land on that screen and do what the person's did not. */
   | 'mid-transition'
+  /** Its name held a value typed as a secret, so it is said by its point, or as the swipe it was (`withoutSecretNames`). */
+  | 'secret-name'
 
 export interface CapturedStep {
   raw: RawStep
@@ -72,15 +86,29 @@ export interface CapturedStep {
   step: Step | null
   skipped?: SkipReason
   fragile?: FragileReason
+<<<<<<< Updated upstream
+  /** Its screen was not compared, at the person's word: Match stopped on it as mostly different and they went on, then
+   *  or in an earlier Match of the same capture (#1178). Set by the dashboard's Match; nothing here reads it. Apart from
+   *  `fragile`, which holds one reason, since a step can be both. */
+  notCompared?: true
   /** Typed into a field that hides its text, or one whose kind could not be read: kept out of the flow as a secret. */
+=======
+  /** A typed value kept outside the flow file as a secret. */
+>>>>>>> Stashed changes
   secret?: { value: string; known: boolean }
   /** Turned into a step that says what the person meant (`scroll { until }`). */
   auto?: true
+  /** On a step named by an element: the same touch said without the name — a tap's or a long press's point, a pinch's
+   *  middle, the swipe a `scroll { until }` was — for when the name turns out to hold a secret's value, which can be
+   *  known only after Match (a value made a secret in Edit). See `withoutSecretNames`. */
+  unnamed?: Step
   /** The tree the step was matched against, kept for the scroll rule in `toFlowSteps`. */
   tree?: UIElement[]
   /** On a swipe: the elements of `tree`, by index, that were on it but not wholly in view — partly off the screen, or
    *  their centre covered on the device (#1125). The scroll rule reads them as not yet brought into view. */
   notInView?: number[]
+  /** On a swipe: `tree`'s aspect (`MatchContext.screenAspect`), for the scroll rule's reading of a list's frame. */
+  screenAspect?: number
   /** On a touch: what Match's replay saw it do, from the screen before it to the screen the next step was read on.
    *  Export writes only what Verify saw it do as well (`agreedEffect`), since a number that changes by itself usually
    *  reads differently minutes apart (#1125). Absent where the replay could not read the screen after it. */
@@ -127,7 +155,7 @@ export function hitTest(tree: readonly UIElement[], point: Point): UIElement | n
   return best
 }
 
-const centre = (e: UIElement): Point => [e.frame.x + e.frame.width / 2, e.frame.y + e.frame.height / 2]
+export const centre = (e: UIElement): Point => [e.frame.x + e.frame.width / 2, e.frame.y + e.frame.height / 2]
 
 /**
  * A selector for what is at `point`, or why the point has to be kept. A selector is used only when the element's centre
@@ -136,7 +164,7 @@ const centre = (e: UIElement): Point => [e.frame.x + e.frame.width / 2, e.frame.
  * device answered, its word decides: reached at the centre, or the point is kept. Where it could not judge, the tree's
  * frames are all there is, as before reach.
  */
-function target(tree: UIElement[], point: Point, reach: ReachResult | undefined): { selector: Selector } | { fragile: FragileReason } {
+export function target(tree: UIElement[], point: Point, reach: ReachResult | undefined): { selector: Selector } | { fragile: FragileReason } {
   const hit = hitTest(tree, point)
   if (!hit) return { fragile: 'no-element' }
   if (hitTest(tree, centre(hit)) !== hit) return { fragile: 'not-centre' }
@@ -218,37 +246,12 @@ function notInView(tree: UIElement[], ctx: MatchContext): number[] {
   return [...out].sort((a, b) => a - b)
 }
 
-/** Where typing went: the field with text focus. */
-const focusedIn = (tree: readonly UIElement[] | undefined): UIElement | undefined => tree?.find((e) => e.focused === true)
-
-/** Typed text may be written down only when the field it went into is known not to hide it — before and after. */
-function typedSecretly(ctx: MatchContext): boolean {
-  const before = focusedIn(ctx.tree)
-  if (before?.secure !== false) return true
-  if (ctx.treeAfter === undefined) return false
-  const after = focusedIn(ctx.treeAfter)
-  return after !== undefined && after.secure !== false
-}
-
-/** Whether a field hiding the text is known to (`secure: true`), rather than unknown. */
-const knownSecret = (ctx: MatchContext): boolean => focusedIn(ctx.tree)?.secure === true
-
-function typed(raw: RawStep, text: string, ctx: MatchContext): CapturedStep {
-  // A secret's value is the same guess, so it is marked too. A run with neither a value nor a tried read is one the
-  // relay never read — an agent without `field-value` — and the same guess on both
-  // platforms: the keys went through the device's IME, Gboard on Android, which composes them in its own language.
+function typed(raw: RawStep, text: string): CapturedStep {
+  // Without a field read, the keys are only a platform-dependent guess.
   const unread = raw.kind === 'text'
     && (raw.fieldRead === 'unread' || (raw.fieldRead === undefined && raw.replace !== true))
   const guess = unread ? { fragile: 'field-unread' as const } : {}
-  // Read as a password field when it was typed, or a value the person gave for one: still a secret whatever field
-  // Match finds focused, which can be another one, or a "show password" left on that reads it as plain text — the
-  // YAML would carry it.
-  const keptSecret = raw.kind === 'text' && (raw.fieldRead === 'secure' || raw.askValue === true)
-  if (keptSecret || typedSecretly(ctx)) {
-    return { raw, step: null, secret: { value: text, known: keptSecret || knownSecret(ctx) }, ...guess }
-  }
-  const replace = raw.kind === 'text' && raw.replace === true
-  return { raw, step: replace ? { type: 'inputText', text, replace: true } : { type: 'inputText', text }, ...guess }
+  return { raw, step: { type: 'inputText', text }, ...guess }
 }
 
 /**
@@ -271,7 +274,7 @@ function matchAction(raw: RawStep, ctx: MatchContext): CapturedStep {
       const p = toScreen(raw.point, raw.space, ctx)
       const t = target(ctx.tree, p, reach)
       return 'selector' in t
-        ? { raw, step: { type: 'tapOn', selector: t.selector }, tree: ctx.tree }
+        ? { raw, step: { type: 'tapOn', selector: t.selector }, tree: ctx.tree, unnamed: { type: 'tapPoint', at: p } }
         : { raw, step: { type: 'tapPoint', at: p }, fragile: t.fragile, tree: ctx.tree }
     }
     case 'longPress': {
@@ -279,7 +282,7 @@ function matchAction(raw: RawStep, ctx: MatchContext): CapturedStep {
       const p = toScreen(raw.point, raw.space, ctx)
       const t = target(ctx.tree, p, reach)
       return 'selector' in t
-        ? { raw, step: { type: 'longPressOn', selector: t.selector, durationMs: raw.durationMs } }
+        ? { raw, step: { type: 'longPressOn', selector: t.selector, durationMs: raw.durationMs }, unnamed: { type: 'longPressPoint', at: p, durationMs: raw.durationMs } }
         : { raw, step: { type: 'longPressPoint', at: p, durationMs: raw.durationMs }, fragile: t.fragile }
     }
     case 'swipe':
@@ -289,6 +292,7 @@ function matchAction(raw: RawStep, ctx: MatchContext): CapturedStep {
         fragile: 'swipe',
         tree: ctx.tree,
         notInView: notInView(ctx.tree, ctx),
+        ...(ctx.screenAspect !== undefined ? { screenAspect: ctx.screenAspect } : {}),
       }
     case 'holdDrag': return { raw, step: null, skipped: 'hold-drag' }
     case 'pinch': {
@@ -301,20 +305,16 @@ function matchAction(raw: RawStep, ctx: MatchContext): CapturedStep {
       if (raw.durationMs > MAX_GESTURE_MS) return { raw, step: null, skipped: 'too-long' }
       const mid: Point = [round4((start[0][0] + start[1][0]) / 2), round4((start[0][1] + start[1][1]) / 2)]
       const t = target(ctx.tree, mid, reach)
+      const pinch = { scale: Math.round(Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale)) * 100) / 100, durationMs: Math.max(1, raw.durationMs) }
       return {
         raw,
-        step: {
-          type: 'pinch',
-          on: 'selector' in t ? t.selector : mid,
-          scale: Math.round(Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale)) * 100) / 100,
-          durationMs: Math.max(1, raw.durationMs),
-        },
-        ...('fragile' in t ? { fragile: t.fragile } : {}),
+        step: { type: 'pinch', on: 'selector' in t ? t.selector : mid, ...pinch },
+        ...('fragile' in t ? { fragile: t.fragile } : { unnamed: { type: 'pinch', on: mid, ...pinch } }),
       }
     }
-    case 'text': return typed(raw, raw.text, ctx)
-    case 'type': return typed(raw, raw.text, ctx)
-    case 'paste': return typed(raw, raw.text, ctx)
+    case 'text': return typed(raw, raw.text)
+    case 'type': return typed(raw, raw.text)
+    case 'paste': return typed(raw, raw.text)
     case 'key': {
       const modifiers = modifierNames(raw.modifiers)
       return { raw, step: modifiers.length > 0 ? { type: 'pressKey', code: raw.code, modifiers } : { type: 'pressKey', code: raw.code } }
@@ -324,6 +324,7 @@ function matchAction(raw: RawStep, ctx: MatchContext): CapturedStep {
       return { raw, step: { type: 'pressButton', name: raw.name } }
     case 'rotate': {
       const to = raw.to && 'orientation' in raw.to ? raw.to.orientation : ctx.orientationAfter
+      if (to === 'upside-down') return { raw, step: null, skipped: 'orientation-upside-down' }
       if (to !== 'portrait' && to !== 'landscape') return { raw, step: null, skipped: 'orientation-unknown' }
       return { raw, step: { type: 'setOrientation', orientation: to } }
     }
@@ -365,13 +366,29 @@ export function recordedTarget(tree: readonly UIElement[], touched: TouchObserva
   for (const named of [touched.button, touched.element]) {
     if (!named) continue
     const found = named.identifier
-      ? tree.filter((e) => e.identifier === named.identifier)
+      ? sameLabel(tree.filter((e) => e.identifier === named.identifier), named)
       : named.label && !named.input ? tree.filter((e) => e.label === named.label && e.secure !== true) : []
     const nearest = nearestTo(found, named)
     if (nearest) return nearest
   }
   return null
 }
+
+/**
+ * Of the elements one identifier names, those with the reported label too. An Android list gives every row's text the
+ * same resource id (`com.app:id/title`), and the nearest of them to the recorded frame is whichever row a fling left
+ * there, not the one tapped — and with the others scrolled away the one left is not it either (CodeRabbit on #1187).
+ * None left (the label changed) is none: the tap goes to its point, and is compared.
+ */
+function sameLabel(found: UIElement[], named: ObservedElement): UIElement[] {
+  if (!named.label) return found
+  // One element with an identifier no list shares is the one, whatever its label says now (a counter, a cart): only
+  // an Android resource id (`pkg:id/name`) is one that rows share, and needs the label even alone (review of #1187).
+  if (found.length === 1 && !RESOURCE_ID.test(named.identifier ?? '')) return found
+  return found.filter((e) => e.label === named.label)
+}
+
+const RESOURCE_ID = /^[\w.]+:id\//
 
 function nearestTo(found: UIElement[], named: ObservedElement): UIElement | null {
   if (found.length <= 1) return found[0] ?? null
@@ -420,11 +437,21 @@ export function recordedSelector(touched: TouchObservation | undefined): Selecto
   // The button first, then the element, as `recordedTarget` looks: a button the report names only by its traits
   // leaves the element's name to search by.
   for (const named of [touched.button, touched.element]) {
-    if (named?.identifier) return { id: named.identifier }
+    // With its label where rows share the identifier (an Android resource id): by the id alone the search stops at the
+    // first row it scrolls to. Anywhere else the id is the one element's, whose label may have changed (a counter).
+    // A label only a person can read: an icon font's glyph selects the element but reads as a box (`visible`).
+    const label = named?.label && visible(named.label) ? named.label : undefined
+    if (named?.identifier) {
+      // A shared resource id with a label nobody can read: by the id alone the search would stop at the first row, so
+      // not named at all, and the tap stays a point (adversarial review).
+      if (RESOURCE_ID.test(named.identifier) && named.label && !label && !named.input) return null
+      return label && !named.input && RESOURCE_ID.test(named.identifier)
+        ? { id: named.identifier, label, exact: true } : { id: named.identifier }
+    }
     // A button's label is usually its text's too, in the tree as a `button` and a `text` of one name (SwiftUI, measured
     // on Food Truck's order rows): by the label alone the search matched two and never settled, scrolling the list to
     // its end and back (the user's session ff5d3d3c). The trait says which one was touched.
-    if (named?.label && !named.input) return { label: named.label, exact: true, ...(named.traits & 1 ? { role: 'button' } : {}) }
+    if (named && label && !named.input) return { label, exact: true, ...(named.traits & 1 ? { role: 'button' } : {}) }
   }
   return null
 }
@@ -478,9 +505,9 @@ const SAME_SPOT = 2 * TAP_SLOP
 
 /**
  * Whether `raw` is a tap made while the screen `previous` brought was still coming — a doubled tap's second touch, or a
- * touch that landed on a screen between two: iOS counted it a repeat (`tapCount` 2), or, at the same spot, the app named
+ * touch that landed on a screen between two: the agent counted it a repeat (`tapCount` 2), or, at the same spot, the app named
  * nothing under it or did not report it at all. Only after a tap the app reported, so that neither is a device that reports none
- * (Android), where nothing says what either did. Its recorded picture is the screen from before `previous` acted, which
+ * (an older agent), where nothing says what either did. Its recorded picture is the screen from before `previous` acted, which
  * a replay that waits for that tap never sees: Match does not stop on it (part (d) of the Match repair plan).
  */
 export function madeMidTransition(raw: RawStep, previous: RawStep | undefined): boolean {
@@ -497,7 +524,8 @@ export function madeMidTransition(raw: RawStep, previous: RawStep | undefined): 
 /**
  * The matched taps the app did not respond to when they were recorded (record-time observation, P2c): a stray tap on a
  * title, a retry of a dead button, the second of a doubled tap. Only a verdict of "no" counts — `acted` absent is
- * unknown (a web view, React Native, an older agent, Android) and the tap stays as it is. A step the replay added has no
+ * unknown (a web view, React Native on iOS, an older agent, an Android tap whose frames could be someone else's) and
+ * the tap stays as it is. A step the replay added has no
  * report, and a tap already skipped is out of the flow anyway. Two more are kept without asking, since leaving them out
  * would make Verify run something other than what Match did:
  * - one Match saw change the screen (`observed`): the record's "no" was wrong, or the replay tapped the element's centre
@@ -509,7 +537,6 @@ export function noResponseTaps(matched: readonly CapturedStep[]): NoResponseTap[
   matched.forEach((m, index) => {
     if (m.raw.kind !== 'tap' || m.step === null || m.raw.touched?.acted !== false) return
     if (m.observed && ((m.observed.appear?.length ?? 0) > 0 || (m.observed.gone?.length ?? 0) > 0)) return
-    // A typed secret has no step until `toFlowSteps` names it (CodeRabbit, #1171): it still types into what the tap focused.
     const next = matched.slice(index + 1).find((s) => s.step !== null || s.secret !== undefined)
     if (next && TYPES.has(next.raw.kind)) return
     out.push({ index, repeat: (m.raw.touched.tapCount ?? 1) >= 2 })
@@ -536,16 +563,74 @@ export interface CapturedFlow {
 }
 
 /**
+ * Whether a swipe began inside a scroll container the tree names, and the screen after it still has one there: the view
+ * a touch begins on takes the scroll, wherever the finger ends (a fling into the tab bar). The second half narrows a
+ * screen wrapped whole in a scroll view, where a drag that opens another screen began "inside" one too; a new screen
+ * with a list in the same place is not told apart.
+ */
+/** The smallest scroll container the tree names at a point: a carousel inside a vertical list is the carousel. */
+function innermostList(tree: readonly UIElement[], point: Point): UIElement | undefined {
+  const holds = (f: UIElement['frame']) => point[0] >= f.x && point[0] <= f.x + f.width && point[1] >= f.y && point[1] <= f.y + f.height
+  let best: UIElement | undefined
+  for (const e of tree) {
+    if (e.role !== 'list' || !holds(e.frame)) continue
+    if (!best || e.frame.width * e.frame.height < best.frame.width * best.frame.height) best = e
+  }
+  return best
+}
+
+/**
+ * The way a list scrolls, which the tree does not say: the way its items are laid out — stacked (one column) is
+ * vertical, side by side (one row) horizontal. A grid, or a list with one item, by its frame's shape in pixels: frames are
+ * in parts of the tree's space, whose height ÷ width the agent sends with the tree (`aspect`, #1196) — about 2 on a phone
+ * held upright, which is assumed when it did not say, 0.45 on one turned, 1.44 on an iPad.
+ */
+function listAxis(tree: readonly UIElement[], list: UIElement, aspect = 2): 'x' | 'y' {
+  const f = list.frame
+  // Its items: what lies within it, not a container around it whose centre happens to fall inside.
+  const within = (g: UIElement['frame']) => g.x >= f.x - 0.01 && g.y >= f.y - 0.01 && g.x + g.width <= f.x + f.width + 0.01
+    && g.y + g.height <= f.y + f.height + 0.01
+  // Trees are flat: a row's label and switch are its siblings, and counted as items they make every list a grid. Only
+  // the outermost count, and nothing thinner than a fiftieth of the screen (a scroll bar at the list's edge).
+  const inside = (a: UIElement['frame'], b: UIElement['frame']) => a !== b && a.x >= b.x - 0.001 && a.y >= b.y - 0.001
+    && a.x + a.width <= b.x + b.width + 0.001 && a.y + a.height <= b.y + b.height + 0.001
+  // Nothing around the list is one of its items: a window around a full-screen list lies within its frame too, and as
+  // the outermost element it would hide every card. A frame cannot tell what is around the list from a cell the list's
+  // size inside it, the order can: both agents flatten a parent before its children (Android's dump in document order,
+  // iOS's debugDescription line by line), so what holds the list and comes before it is around it.
+  const at = tree.indexOf(list)
+  const candidates = tree.filter((e, i) => e !== list && e.role !== 'list' && !(i < at && inside(f, e.frame))
+    && within(e.frame) && e.frame.width >= 0.02 && e.frame.height >= 0.02)
+  const centres = candidates.filter((e) => !candidates.some((o) => o !== e && inside(e.frame, o.frame)))
+    .map((e) => [e.frame.x + e.frame.width / 2, e.frame.y + e.frame.height / 2] as const)
+  const spread = (vs: number[]) => Math.max(...vs) - Math.min(...vs)
+  if (centres.length >= 2) {
+    const sx = spread(centres.map((c) => c[0]))
+    const sy = spread(centres.map((c) => c[1]))
+    if (sx < 0.02 && sy >= 0.02) return 'y'
+    if (sy < 0.02 && sx >= 0.02) return 'x'
+  }
+  return f.height * aspect >= f.width ? 'y' : 'x'
+}
+
+function insideList(before: readonly UIElement[], after: readonly UIElement[] | undefined, from: Point): boolean {
+  const holds = (f: UIElement['frame'], p: Point) => p[0] >= f.x && p[0] <= f.x + f.width && p[1] >= f.y && p[1] <= f.y + f.height
+  const same = (a: UIElement['frame'], b: UIElement['frame']) => Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01
+    && Math.abs(a.width - b.width) < 0.01 && Math.abs(a.height - b.height) < 0.01
+  return before.some((e) => e.role === 'list' && holds(e.frame, from) && !!after?.some((n) => n.role === 'list' && same(n.frame, e.frame)))
+}
+
+/**
  * The matched steps of a range as the flow's steps, with two decisions that need a neighbour:
  *
- * - **A swipe that brought a tapped element into view becomes `scroll { until }`** — what the swipe was for, since its
+ * - **A swipe that scrolled a tapped element into view becomes `scroll { until }`** — what the swipe was for, since its
  *   distance does not replay (a fling's length depends on its release). Only when the element was not wholly in view on
  *   the screen the swipe started from (absent, or there but in `notInView`: an iOS tree carries the rows under a tab
  *   bar, #1125), and the swipe could be the engine's own (straight, across the middle): a pager swiped to a page whose
  *   button every page has must stay a swipe and a tap.
  * - **A flow begins with a launch**: one is added when the range has none (`launchAdded`).
- * - **Each secret gets a name**: `PASSWORD` for a field that says it hides its text, `SECRET` for one that could not
- *   say, numbered from the second.
+ * - **A value already marked secret gets a name**: `PASSWORD` when its field was known, `SECRET` when it was not,
+ *   numbered from the second.
  */
 export function toFlowSteps(matched: readonly CapturedStep[]): CapturedFlow {
   const steps = matched.map((m) => ({ ...m }))
@@ -557,7 +642,23 @@ export function toFlowSteps(matched: readonly CapturedStep[]): CapturedFlow {
     const hidden = new Set(swipe.notInView ?? [])
     const inView = matchSelector(swipe.tree, next.step.selector).some((e) => !hidden.has(swipe.tree!.indexOf(e)))
     if (!direction || inView) continue
-    steps[i] = { raw: swipe.raw, step: { type: 'scroll', direction, until: next.step.selector }, auto: true }
+    // Only a swipe that scrolled. A drag-and-drop that completed a puzzle brought a Retry on a new screen, and as a
+    // scroll its piece was never dragged and Verify searched the puzzle for Retry (iOS, wdio demo app). Scrolled is what
+    // was on screen before it travelling with the finger by the tap after it, or — a fling past a whole screen leaves
+    // nothing in common — the swipe begun inside a scroll container (`list`: a table, collection or scroll view on iOS,
+    // a RecyclerView or ScrollView on Android; the puzzle has none). A Compose list is not a `list` in the tree, so a
+    // fling past a whole screen of one stays a swipe, replayed as it was made.
+    const axis = direction === 'up' || direction === 'down' ? 'y' : 'x'
+    const sign = Math.sign(axis === 'y' ? swipe.step.to[1] - swipe.step.from[1] : swipe.step.to[0] - swipe.step.from[0])
+    // Across the list it began in (sideways in a vertical list) is a row's own gesture — revealing its Delete — which the
+    // engine's swipe across the middle of the screen would make on another row, or none: it stays a swipe.
+    const list = innermostList(swipe.tree, swipe.step.from)
+    if (list && listAxis(swipe.tree, list, swipe.screenAspect) !== axis) continue
+    const moved = !!next.tree && progress(swipe.tree, next.tree, axis, sign, []) === 'moved'
+    if (!moved && !insideList(swipe.tree, next.tree, swipe.step.from)) continue
+    // A trace Match left on the swipe goes with it (#1178): the scroll is the same gesture, still not compared.
+    steps[i] = { raw: swipe.raw, step: { type: 'scroll', direction, until: next.step.selector }, auto: true, unnamed: swipe.step,
+      ...(swipe.notCompared ? { notCompared: true as const } : {}) }
   }
 
   const secrets: Record<string, string> = {}
@@ -569,8 +670,7 @@ export function toFlowSteps(matched: readonly CapturedStep[]): CapturedFlow {
     used.set(base, n)
     const name = n === 1 ? base : `${base}_${n}`
     secrets[name] = s.secret.value
-    // A field's whole value replaces what it holds, as a written one does; typed after it, it would double up (#1135).
-    steps[i] = { ...s, step: s.raw.kind === 'text' && s.raw.replace ? { type: 'inputSecret', name, replace: true } : { type: 'inputSecret', name } }
+    steps[i] = { ...s, step: { type: 'inputSecret', name } }
   }
   // A clear-state may come before the launch; anything else means the flow already started without one.
   const lead = steps.flatMap((s) => (s.step ? [s.step] : [])).find((s) => s.type !== 'clearState')

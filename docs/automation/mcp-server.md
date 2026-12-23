@@ -134,7 +134,7 @@ Connected straight to the relay's port on the Mac it runs on, the MCP server sta
 | `query_ui_tree` | Read the on-screen UI as a structured accessibility tree (role, label, identifier, frame) |
 | `tap` | With `element` (an identifier or label from `query_ui_tree`), tap where the device says it reaches that element, so a tab bar or a sheet over its frame's centre is not what gets tapped; an element something covers fails, naming what covers it. Where the tree names nothing, tap a screenshot coordinate. With `holdMs`, press and hold (a long press); on Android's adb fallback this needs a current agent, see [Holding an element](/automation/flows#holding-an-element) |
 | `swipe` | Swipe between two coordinates |
-| `type_text` | Type text into the focused field |
+| `type_text` | Type printable ASCII into the focused field through simulator or emulator keyboard events. Requires a confirmed English (US) QWERTY layout; Android emulators also need the gRPC keyboard channel. Other text, an unknown or different layout, or an unavailable channel fails without a paste or text-injection fallback. |
 | `press_key` | Press a keyboard key |
 | `press_button` | Press a hardware button (home, lock, etc.) |
 | `install_app` | Install an app |

@@ -13,6 +13,7 @@ const ResetPassword = lazy(() => import('./pages/ResetPassword').then((m) => ({ 
 const AppCenter = lazy(() => import('./pages/AppCenter').then((m) => ({ default: m.AppCenter })))
 const QASession = lazy(() => import('./pages/QASession').then((m) => ({ default: m.QASession })))
 const Runs = lazy(() => import('./pages/Runs').then((m) => ({ default: m.Runs })))
+const ScreenMapPage = lazy(() => import('./pages/ScreenMap').then((m) => ({ default: m.ScreenMapPage })))
 const RunDetail = lazy(() => import('./pages/RunDetail').then((m) => ({ default: m.RunDetail })))
 const AISessionWatch = lazy(() => import('./pages/AISessionWatch').then((m) => ({ default: m.AISessionWatch })))
 const MacResources = lazy(() => import('./pages/MacResources').then((m) => ({ default: m.MacResources })))
@@ -44,6 +45,7 @@ export function App() {
           <Route path="/app-center" element={<AppCenter />} />
           <Route path="/app-center/build" element={<QASession />} />
           <Route path="/automation/runs" element={<Runs />} />
+          <Route path="/automation/screen-map" element={suspended(<ScreenMapPage />)} />
           <Route path="/automation/runs/:runId" element={<RunDetail />} />
           <Route path="/automation/sessions/:sessionId" element={<AISessionWatch />} />
           <Route path="/mac-resources" element={<MacResources />} />

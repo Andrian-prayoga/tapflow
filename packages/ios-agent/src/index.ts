@@ -8,6 +8,12 @@ export { SimctlWrapper } from './SimctlWrapper.js'
 export { LeanStore } from './LeanStore.js'
 export { MjpegStreamer } from './MjpegStreamer.js'
 export { KEY_CODE_MAP, MODIFIER_BITS } from './KeyCodeMap.js'
+export {
+  buildIOSEnvironmentCommands,
+  applyIOSEnvironment,
+  mapFontScaleToIOSTextSize,
+} from './EnvironmentController.js'
+export type { SimctlCommand, ExecRunner as IOSEnvironmentExecRunner } from './EnvironmentController.js'
 // Audio-capture TCC priming for `tapflow setup ios` (grant up front, not at first boot).
 // Re-exported from the shared helper package so existing importers (cli) keep working.
 export { requestAudioPermission, isAudioSupported } from '@tapflowio/audiotap-helper'

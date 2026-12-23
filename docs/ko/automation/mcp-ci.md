@@ -70,7 +70,7 @@ jobs:
 앱을 실제로 조작해 동작을 확인한 뒤, 검증된 시퀀스를 .tapflow/flows/login-smoke.yaml로 저장해줘.
 ```
 
-에이전트가 `query_ui_tree`로 화면 요소를 읽고 `tap`·`type_text`로 조작하며 시나리오를 확인한 다음, 셀렉터 기반 플로우로 저장합니다. 이렇게 만든 플로우는 이후 CI에서 결정적으로 재생됩니다.
+에이전트가 `query_ui_tree`로 화면 요소를 읽고 `tap`·`type_text`로 조작하며 시나리오를 확인한 다음, 셀렉터 기반 플로우로 저장합니다. `type_text`는 확인된 English (US) QWERTY 레이아웃에서 인쇄 가능한 ASCII를 지원하며 Android 에뮬레이터에는 gRPC 키보드 채널도 필요합니다. 자세한 내용은 [MCP 도구 레퍼런스](/ko/automation/mcp-server)를 참고하세요. 이렇게 만든 플로우는 이후 CI에서 결정적으로 재생됩니다.
 
 ## 검증된 시나리오는 run_flow로 재생
 

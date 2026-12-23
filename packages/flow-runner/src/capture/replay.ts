@@ -1,6 +1,6 @@
 import type { ReplayInput, SessionChannel } from '../sessionChannel.js'
 import { InputRefusedError } from '../sessionErrors.js'
-import { IME_ACTION, SELECT_ALL, SELECT_ALL_REFUSED } from '../platformCheck.js'
+import { IME_ACTION } from '../platformCheck.js'
 import type { ChromePayload, UIElement } from '@tapflowio/protocol'
 import { chromeOrientation } from '@tapflowio/protocol/screen'
 import type { RawStep } from './segment.js'
@@ -8,14 +8,15 @@ import type { StepRange } from './range.js'
 
 /** The part of a session channel the replayer drives. */
 export type ReplayChannel = Pick<SessionChannel,
-  'replayInputs' | 'pasteText' | 'typeText' | 'pressKey' | 'launchApp' | 'installApp' | 'clearState' | 'openUrl'>
+  'replayInputs' | 'typeText' | 'pressKey' | 'launchApp' | 'installApp' | 'clearState' | 'openUrl'>
 
 /** `replayed`, or why the step was not sent: the device refused it the first time, or it is not replayed at all. */
 export type ReplayOutcome = 'replayed' | 'refused-before' | 'not-replayed'
 
 /**
  * Send one recorded action again, on `sessionId`. Gestures, keys, held buttons, turns and folds go as they were
- * recorded, at their recorded pace (`replayInputs`); typed text as the flow's `inputText` types it (below); the rest through the channel's own requests, so their meaning is
+ * recorded, at their recorded pace (`replayInputs`); text, including text pasted while recording, uses the flow's
+ * `inputText` path (below); the rest through the channel's own requests, so their meaning is
  * the request's and not the recording's — an install installs fresh even when the viewer had asked to keep the app,
  * as a dashboard coming back to a device does, because a flow starts from a clean app.
  *
@@ -45,36 +46,18 @@ export async function replayStep(channel: ReplayChannel, sessionId: string, raw:
   if (raw.outcome === 'refused') return 'refused-before'
   if (raw.dropped) return 'not-replayed'
   switch (raw.kind) {
-    // Typed as the flow types it, not as keys: a key becomes a character by the device's IME and the keyboard language
-    // the device was left in, which nothing resets between replays. Measured: two Matches of one recording, replayed
-    // as keys, typed `a ㅁ a ㅁ` and then `ㅁ A ㅁ a` (#1134). A device that refuses the text gets the keys, as recorded.
+    // Typed through the flow's input:type path, not replayed as physical keys: a refusal must not bypass the device's
+    // configured software-keyboard path.
     //
-    // A field's value read by the relay replaces what the field holds, as the exported step does (`replace`): the
-    // selection is pasted over, so Match and Verify type the same thing.
-    //
-    // A refused select-all stops the replay, as it fails the flow's step: typed anyway, the text would land after what
-    // the field holds. Only keys are sent again in place of the text: a run typed on the soft keyboard has none, and its
-    // touches would type by whatever state the keyboard is in now.
+    // Flow Capture types the captured text directly; a recorded field read does not trigger select-all.
     case 'text':
-      if (raw.replace) {
-        try {
-          await untilAborted(channel.pressKey(sessionId, SELECT_ALL.code, [...SELECT_ALL.modifiers]), signal)
-        } catch (e) {
-          throw e instanceof InputRefusedError && e.reason === 'unsupported' ? new Error(SELECT_ALL_REFUSED, { cause: e }) : e
-        }
-      }
-      try {
-        await untilAborted(channel.typeText(sessionId, raw.text), signal)
-      } catch (e) {
-        if (!(e instanceof InputRefusedError) || raw.messages.some((m) => m.msg.type !== 'input:key')) throw e
-        await channel.replayInputs(sessionId, raw.messages as Array<{ at: number; msg: ReplayInput }>, signal)
-      }
+      await untilAborted(channel.typeText(sessionId, raw.text), signal)
       return 'replayed'
     case 'tap': case 'longPress': case 'swipe': case 'holdDrag': case 'pinch': case 'key': case 'button':
     case 'rotate': case 'posture':
       await channel.replayInputs(sessionId, raw.messages as Array<{ at: number; msg: ReplayInput }>, signal)
       return 'replayed'
-    case 'paste': await untilAborted(channel.pasteText(sessionId, raw.text), signal); return 'replayed'
+    case 'paste': await untilAborted(channel.typeText(sessionId, raw.text), signal); return 'replayed'
     case 'imeAction': await untilAborted(channel.pressKey(sessionId, IME_ACTION), signal); return 'replayed'
     case 'type': await untilAborted(channel.typeText(sessionId, raw.text), signal); return 'replayed'
     case 'launch': {

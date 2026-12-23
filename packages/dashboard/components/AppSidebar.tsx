@@ -1,7 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect } from 'react'
 import { useTheme } from 'next-themes'
-import { LayoutGrid, LogOut, Settings, Users, KeyRound, Monitor, BookOpen, SquarePlay } from 'lucide-react'
+import { LayoutGrid, LogOut, Settings, Users, KeyRound, Monitor, BookOpen, SquarePlay, Map as MapIcon } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
@@ -33,6 +33,7 @@ const FLOW_RUNS_HREF = '/automation/runs'
 const navItems = [
   { label: 'App Center', href: '/app-center', icon: LayoutGrid },
   { label: 'Flow Runs', href: FLOW_RUNS_HREF, icon: SquarePlay },
+  { label: 'Screen Map', href: '/automation/screen-map', icon: MapIcon },
   { label: 'Mac Resources', href: '/mac-resources', icon: Monitor },
 ]
 
@@ -151,7 +152,12 @@ export function AppSidebar() {
         <SidebarFooter className="px-3 py-3">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="flex w-full items-center gap-2.5 rounded-md px-1 py-1 text-left hover:bg-sidebar-accent transition-colors group-data-[collapsible=icon]:justify-center">
+              {/* Named rather than read from its contents: the contents are an avatar, a name and an email,
+                  which names it "A Ann ann@…" — and only the avatar when the sidebar is collapsed. */}
+              <button
+                aria-label={`Account menu for ${user.displayName?.trim() || user.email}`}
+                className="flex w-full items-center gap-2.5 rounded-md px-1 py-1 text-left hover:bg-sidebar-accent transition-colors group-data-[collapsible=icon]:justify-center"
+              >
                 <UserAvatar name={user.displayName ?? ''} avatarUrl={user.avatarUrl} size={28} />
                 <div className="flex flex-col min-w-0 flex-1 group-data-[collapsible=icon]:sr-only">
                   <span className="text-sm font-medium truncate">{user.displayName}</span>

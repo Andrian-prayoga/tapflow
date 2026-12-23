@@ -44,3 +44,13 @@ export type { SpsVuiInfo } from './sps.js'
 export { createKeyedSerialQueue } from './serialQueue.js'
 export { DeviceListWatcher, DEVICE_REREAD_MS } from './deviceListWatcher.js'
 export type { DeviceListWatcherOptions } from './deviceListWatcher.js'
+export { hostExecutableName, findOnPath, androidSdkCandidates } from './hostBinaries.js'
+export type { FindOnPathOptions, AndroidSdkCandidateOptions } from './hostBinaries.js'
+export { normalizeKeyboardKeyLabel, qwertyKeypress, typeOnScreenKeyboard } from './onScreenKeyboard.js'
+export type {
+  OnScreenKeyboardDriver,
+  OnScreenKeyboardKey,
+  OnScreenKeyboardSnapshot,
+  QwertyKeyLayer,
+  QwertyKeypress,
+} from './onScreenKeyboard.js'

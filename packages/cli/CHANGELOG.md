@@ -1,5 +1,186 @@
 # tapflow
 
+## 0.34.0
+
+### Minor Changes
+
+- fcdbba0: `tapflow flow import --from maestro` converts Maestro flows into tapflow flows (#1094). Every flow gets a report in `.tapflow/import/` that lists each converted step, each removed command and each gap, with its file, line and source text, in a format that names no source tool. A flow is written only when its report has no gap. `runFlow` subflows and fixed-count `repeat`s are inlined, `${NAME}` is filled from the flow's `env` or `--env`, and typed `${NAME}` becomes a secret. `@tapflowio/flow-runner` exports `convertMaestroFlow`, `isMaestroFlowFile`, `isEnvName`, the report types and `flowToYaml`.
+- 1209272: `tapflow setup android` now works on Windows without Android Studio. It reuses a JDK 17+ or installs
+  Temurin 21 (winget, or the checksummed zip from Adoptium), installs Google's command-line tools
+  (checksummed against the repository manifest), adds only the SDK packages that are missing (retrying a dropped download up to three times), creates the
+  same `tapflow-*` AVDs as on macOS, and reports what `emulator -accel-check` says. As on macOS, it asks
+  before each download and install and runs only in an interactive terminal. It needs no administrator
+  rights and changes no Windows features. The Android Emulator does not run on Windows on Arm, so on such a
+  PC setup says so and downloads nothing.
+
+### Patch Changes
+
+- 321acd0: `tapflow admin init` prints the relay's own 403 message. Every 403 from `POST /api/v1/auth/init` read as an admin account already existing, so a relay refusing initialization from another host told the operator an admin existed when none did, and threw away the relay's own instruction. Only the relay's exact `Already initialized` answer keeps that banner; every other 403 prints what the relay said, a 403 without a JSON body (a proxy, say) reads `The relay refused initialization (HTTP 403).`, and the Docker hint points at `TAPFLOW_ADMIN_EMAIL` and `TAPFLOW_ADMIN_PASSWORD`, which the containerised relay reads to create the first admin — the Docker image ships only the relay, without the CLI, so the earlier advice to run the command inside the container could not be followed.
+- 14a2bff: Backfills: #1197
+
+  Depend on `ws` 8.23.0, which fixes a memory exhaustion by a peer that floods Ping frames and stops reading.
+
+- 1258f85: Drop the matching-version reinstall suggestion when `/Applications/TapflowNetFilter.app` is gone while the network extension is still running, keeping only the extension removal steps (#1315).
+- b573c00: `tapflow logs` and `tapflow admin init` reach a relay that serves HTTPS (a `tls` section in the config) from its own host: the default address is `https://localhost:<port>`. Over a loopback address (`localhost`, `127.0.0.1` or `[::1]`) the relay's certificate is not checked, as `tapflow status` already does; any other address keeps full certificate verification.
+- 79ab74c: Resolve `local.dataDir` against `tapflow.config.json` using `fs.realpathSync.native` in `tapflow migrate data-dir` so equivalent spellings (`./.tapflow-data`, `.tapflow-data/`, absolute paths, and symlink aliases) are repointed to `.tapflow/data`, and warn if `TAPFLOW_DATA_DIR` still resolves to the moved directory.
+- a83cd1f: The rathole server configuration uploaded with `tunnel.ssh` binds `0.0.0.0` (`[::]` for a bracketed IPv6 host, or a hostname whose first address is IPv6 where tapflow runs, since the rathole client connects to the first address only) on the port in `tunnel.serverAddr` instead of `serverAddr` itself, so the server starts on a VPS behind 1:1 NAT (AWS EC2, GCP) (#1325). The port is read from `host:port`, `a.b.c.d:port` or `[ipv6]:port`; a `serverAddr` without one fails before anything is uploaded to the VPS.
+- ad8b4df: `tapflow flow run` asks the device for JPEG screenshots, which the Android agent now makes with macOS `sips`, so a large screen's screenshot stays under the relay's 5 MB limit. A flow whose screenshot was still not kept says why on the Flow Runs page; the relay records it as `screenshotNote`.
+- b1f532e: A flow's video records each touch the runner sends, and the Flow Runs player draws them over the picture on the video's own clock.
+- 879d34c: `tapflow status` connects to a relay that serves HTTPS. When `tapflow.config.json` has a `tls` block it now defaults to `wss://localhost:<port>` and accepts that relay's certificate on a loopback address, the way the agents already do (`isLocalhostWss`), so it lists agents on a TLS relay run on the relay host. A remote relay keeps full certificate verification.
+- f6aa1c8: `tapflow status` marks a device as in use when the relay reports it busy, and names an AI client holding it. It read a field the relay never sends, so every device showed as idle.
+- dfe66d3: Ctrl+C and SIGTERM wait for the tunnel to stop (5 s at most) before `tapflow start` and `tapflow relay start` exit, so the VPS-side rathole server is killed too; a second signal exits at once.
+- b21f873: Windows hosts can find an Android SDK (#1100). `tapflow doctor`, `devices`, `reset` and `boot`, the
+  Android agent's registration and SDK lookup, and the relay's `aapt` lookup now probe `adb.exe`, `emulator.exe`,
+  `aapt.exe` and `sdkmanager.bat`, check `%LOCALAPPDATA%\Android\Sdk`, and search PATH without `which`. The agent's
+  one-per-machine claim uses a named pipe on Windows.
+
+  macOS and Linux behaviour is unchanged. Windows remains community-supported and is not verified by the maintainers.
+
+  agent-core exports the shared helpers from `@tapflowio/agent-core/utils`: `hostExecutableName`, `findOnPath`
+  and `androidSdkCandidates`.
+
+- Updated dependencies [fe0dc39]
+- Updated dependencies [870f43e]
+- Updated dependencies [49b7ad8]
+- Updated dependencies [1573f7c]
+- Updated dependencies [6b18b4a]
+- Updated dependencies [062b4ce]
+- Updated dependencies [4c5a6d8]
+- Updated dependencies [77ef20a]
+- Updated dependencies [dca3f92]
+- Updated dependencies [a86e16f]
+- Updated dependencies
+- Updated dependencies [14a2bff]
+- Updated dependencies [5d611f4]
+- Updated dependencies [beae76d]
+- Updated dependencies [cd2a99f]
+- Updated dependencies [64689a0]
+- Updated dependencies [956bc93]
+- Updated dependencies [dc06fad]
+- Updated dependencies [af1c655]
+- Updated dependencies [54fb477]
+- Updated dependencies [a046185]
+- Updated dependencies [31f10ca]
+- Updated dependencies [cf26fe5]
+- Updated dependencies [eb484d9]
+- Updated dependencies [fb94022]
+- Updated dependencies [4de1872]
+- Updated dependencies [364de8a]
+- Updated dependencies [4b7fe7e]
+- Updated dependencies [d0e49ea]
+- Updated dependencies [8e8202f]
+- Updated dependencies [e37b583]
+- Updated dependencies [9a514f4]
+- Updated dependencies [6912cb1]
+- Updated dependencies [4903ac1]
+- Updated dependencies [6d8010b]
+- Updated dependencies [8c99d56]
+- Updated dependencies [db4d891]
+- Updated dependencies [d683890]
+- Updated dependencies [f5ff022]
+- Updated dependencies [fcdbba0]
+- Updated dependencies [0cf0505]
+- Updated dependencies [02c27e2]
+- Updated dependencies [e7ba642]
+- Updated dependencies [b06df9c]
+- Updated dependencies [7c2671d]
+- Updated dependencies [50570cb]
+- Updated dependencies [6e32a03]
+- Updated dependencies [39b6a21]
+- Updated dependencies [5ca72da]
+- Updated dependencies [9b93708]
+- Updated dependencies [f0b2e32]
+- Updated dependencies [8af4de8]
+- Updated dependencies [ff3fc41]
+- Updated dependencies [7e31a23]
+- Updated dependencies [7d2a7d0]
+- Updated dependencies [ad8b4df]
+- Updated dependencies [b1f532e]
+- Updated dependencies [fbf8e04]
+- Updated dependencies [043b1e4]
+- Updated dependencies [e1a519f]
+- Updated dependencies [0bc4a07]
+- Updated dependencies [395443c]
+- Updated dependencies [b21f873]
+- Updated dependencies [b21f873]
+  - @tapflowio/android-agent@0.34.0
+  - @tapflowio/relay@0.34.0
+  - @tapflowio/ios-agent@0.34.0
+  - @tapflowio/agent-core@0.34.0
+  - @tapflowio/flow-runner@0.34.0
+
+## 0.33.0
+
+### Minor Changes
+
+- 61560fd: Flow Capture, second part (#1125). Flows gain `tapOn: [x, y]`, `longPressOn` with a point, and `inputText: { secret: NAME }`, typed from a value `tapflow flow run --secret NAME` reads from the environment and never logged. `@tapflowio/flow-runner/browser` adds the capture module the dashboard uses to turn a person's recorded steps into a flow, and `SessionChannel` gains `replayInputs` and `pasteText` for replaying them. `@tapflowio/protocol/capture` holds the record's types, and the relay keeps each gesture's last move when it thins a long record. A run missing a secret stops before a device is chosen (`run_flow` before its install), and Android's `inputText` no longer puts the typed text in an error.
+- fcc3c9b: Flows can press hardware buttons (`pressButton`), hold an element (`longPressOn`) and pinch (`pinch`). A flow pressing a button the device lacks fails before its first step, as an environment failure. A button the platform never has (`back` on iOS) fails before a device is chosen when `--build` or `--parallel --platform` names the platform; one that depends on the device (`lock` on iOS) is checked against the device before the first step. `@tapflowio/protocol/buttons` holds which buttons each platform can press, read by both agents and by flow-runner. MCP `tap` takes `holdMs` for a long press. On Android's adb fallback a held touch is now a long press rather than a tap, and `flow run` ends a gesture in progress when it leaves a session.
+- e741247: Flows can turn the device (`setOrientation: portrait|landscape`) and fold it (`setPosture: folded|unfolded`). Both wait until the device reports the new state; a step the device cannot do ends as an environment failure, and a `--parallel` worker keeps the device. android-agent takes down the "Swipe up to continue" lock screen a fold puts up, unless the device was locked before or has a secure lock. The UI tree response carries `interfaceTurn` on iOS, read from the app by the tree runner, and `@tapflowio/protocol/screen` turns a point from the app's interface onto the device's portrait screen, so flow steps on an iOS app drawn in landscape land where the tree says.
+- bee37cc: A touch lands where the device says it reaches its element, and a flow checks what the touch brings (#1125). protocol: `ui:reach:request`/`ui:reach:response`, `ReachTarget`, `ReachResult`, `UIElement.checked`/`selected`, `fromFramePoint`. agent-core: the `reach` capability. ios-agent: the UI-tree runner's `/reach` (`isHittable` and the hit point), and switch and selection state in the tree. android-agent: the uidump jar's `reach` mode (window layer and drawing order), and `checked`/`selected`. relay: `POST /api/v1/sessions/:sessionId/reach`, run records keep a step's `reach`, `reachNote` and `effect`, and the dashboard's Verify and Flow Runs show unchecked touches and touches that changed nothing. flow-runner: `tapOn`, `longPressOn` and `pinch` press the reached point, `scroll { until }` stops only at a reachable center, steps take `expect` and flows `viewport` (a flow carrying either cannot be read by an older flow-runner), `observeEffects`, and Flow Capture's swipe and point rules use reach. mcp-server: `run_flow` presses the reached point. cli: `flow run` says which touches were not checked.
+
+### Patch Changes
+
+- Updated dependencies [77fccad]
+- Updated dependencies [d5b62f1]
+- Updated dependencies [88b037a]
+- Updated dependencies [91c4443]
+- Updated dependencies [9960307]
+- Updated dependencies [d015a87]
+- Updated dependencies [864f0dd]
+- Updated dependencies [1161c17]
+- Updated dependencies [3eff705]
+- Updated dependencies [7f3b9f6]
+- Updated dependencies [63c4d83]
+- Updated dependencies [7c1e378]
+- Updated dependencies [76a50f6]
+- Updated dependencies [259a91f]
+- Updated dependencies [9a0ac35]
+- Updated dependencies [62aed39]
+- Updated dependencies [0d0b9c5]
+- Updated dependencies [4f315a8]
+- Updated dependencies [d20f495]
+- Updated dependencies [3b600c8]
+- Updated dependencies [ee33923]
+- Updated dependencies [9dc02e5]
+- Updated dependencies [f4f59a5]
+- Updated dependencies [41b8494]
+- Updated dependencies [563aac1]
+- Updated dependencies [44c6b4a]
+- Updated dependencies [37e6c44]
+- Updated dependencies [61560fd]
+- Updated dependencies [ae37d23]
+- Updated dependencies [6b8bb08]
+- Updated dependencies [2d45442]
+- Updated dependencies [5bb81f5]
+- Updated dependencies [fcc3c9b]
+- Updated dependencies [e741247]
+- Updated dependencies [347f4c9]
+- Updated dependencies [dca8ae8]
+- Updated dependencies [e80f7e4]
+- Updated dependencies [e1fb844]
+- Updated dependencies [322ef3d]
+- Updated dependencies [9a62f3f]
+- Updated dependencies [ec351a7]
+- Updated dependencies [19fd18e]
+- Updated dependencies [1ebd418]
+- Updated dependencies [843b720]
+- Updated dependencies [e09397f]
+- Updated dependencies [bee37cc]
+- Updated dependencies [34d060d]
+- Updated dependencies [dc61724]
+- Updated dependencies [43cfda0]
+- Updated dependencies [29e3627]
+- Updated dependencies [87b4212]
+- Updated dependencies [562a193]
+- Updated dependencies [c3b3092]
+- Updated dependencies [24a5629]
+- Updated dependencies [a0cbc41]
+  - @tapflowio/relay@0.33.0
+  - @tapflowio/android-agent@0.33.0
+  - @tapflowio/flow-runner@0.33.0
+  - @tapflowio/ios-agent@0.33.0
+  - @tapflowio/agent-core@0.33.0
+
 ## 0.32.0
 
 ### Patch Changes

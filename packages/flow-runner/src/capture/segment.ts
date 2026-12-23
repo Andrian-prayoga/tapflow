@@ -1,6 +1,6 @@
 import type { PointSpace } from '@tapflowio/protocol'
 import type { CaptureEntry, CapturedMessage } from '@tapflowio/protocol/capture'
-import type { FocusedField, KeyboardState, TouchObservation } from '@tapflowio/protocol'
+import type { FocusedField, KeyboardState, TouchLanding, TouchObservation } from '@tapflowio/protocol'
 import { keyChar } from './keys.js'
 import { judgeTouch, keyboardTimeline, type KeyboardTimeline } from './keyboard.js'
 
@@ -59,10 +59,17 @@ type KeyboardRect = NonNullable<KeyboardState['rect']>
 type Touch = {
   space?: PointSpace
   keyboard?: 'unknown'
-  /** What the app reported of this touch's touch-down (`capture:touched`, iOS): whether a list was moving, the element
-   *  and button it hit. Absent where no report came — Android, an older agent, a touch outside the app. */
+  /** What the agent reported of this touch's touch-down (`capture:touched`): whether a list was moving, the element
+   *  and button it hit. Absent where no report came — an older agent, a touch outside the app, a hit read too late. */
   touched?: TouchObservation
+  /** Where the agent saw it go down (#1214): the app, the home screen, a system surface, a prompt the app raised, or
+   *  another app. Absent from an agent that does not say, or where it could not; the reads judge such a touch. */
+  landed?: TouchLanding
 }
+
+/** A step the agent placed on the home screen (#1214): the launcher's own surface, or Spotlight, which searches from it
+ *  in a process of its own. */
+export const landedHome = (l: TouchLanding | undefined): boolean => l?.on === 'home' || (l?.on === 'other' && l.id === 'com.apple.Spotlight')
 
 export type RawStep = StepBase & (
   | { kind: 'tap'; point: Point } & Touch
@@ -82,8 +89,8 @@ export type RawStep = StepBase & (
   /**
    * Keys that each typed a character, in a row, and what they typed. Two ways to know it:
    * - `replace`: the relay read the field once the person paused (#1135), so `text` is what the field held, and the
-   *   step is every run and edit key typed into that one field. Whatever the device's IME, language or Caps Lock made
-   *   of the keys is in it.
+   *   step is every run and edit key typed into that one field. It describes the captured value, not a replace action
+   *   in the exported flow. Whatever the device's IME, language or Caps Lock made of the keys is in it.
    * - otherwise, `text` is the keys read on a US layout, a guess on both platforms: the device's IME decides what
    *   they type (Gboard on Android). `fieldRead` says whether a read was tried: `unread` when the agent reads fields
    *   but none was usable (the warning is the reader's), `secure` for a field that never shows its value. Absent: the
@@ -91,8 +98,8 @@ export type RawStep = StepBase & (
    * - `field`: the identifier of the field the relay read it went into. A field focused before the range began has no
    *   tap in it, so a replay from a fresh launch taps this one first (`focusTap`).
    * - `askValue`: typed on the soft keyboard into a field that hides its text (#1140), so neither the keys nor a read
-   *   can say what it holds: the person says it before Match. `text` is what keys on the computer's keyboard typed in
-   *   the same field, if any, for them to start from.
+   *   can say what it holds: the person supplies the value before Match. `text` is what keys on the computer's
+   *   keyboard typed in the same field, if any, for them to start from.
    */
   | { kind: 'text'; text: string; replace?: true; fieldRead?: 'unread' | 'secure'; field?: string; fieldPlaceholder?: string; askValue?: true }
   /** A key that types no character — Enter, Tab, Backspace, an arrow — or a chord. */
@@ -279,7 +286,12 @@ export function segment(entries: readonly CaptureEntry[]): RawStep[] {
     }
   }
   endRun()
-  return withTouches(withKeyboardRect(withHome(oneAskedSecret(withFieldValues(out, entries)), entries), entries), entries)
+<<<<<<< Updated upstream
+  // Touches first: `withHome` reads the app's report of a touch as where it went down.
+  return withKeyboardRect(withHome(withTouches(oneAskedSecret(withFieldValues(out, entries)), entries), entries), entries)
+=======
+  return withTouches(withKeyboardRect(withHome(oneAskedValue(withFieldValues(out, entries)), entries), entries), entries)
+>>>>>>> Stashed changes
 }
 
 const TOUCH_KINDS = new Set<RawStep['kind']>(['tap', 'longPress', 'swipe', 'holdDrag'])
@@ -292,16 +304,21 @@ const TOUCH_KINDS = new Set<RawStep['kind']>(['tap', 'longPress', 'swipe', 'hold
  */
 function withTouches(steps: RawStep[], entries: readonly CaptureEntry[]): RawStep[] {
   const reports = new Map<string, TouchObservation>()
+  const landings = new Map<string, TouchLanding>()
   // The later of two for one gesture: the agent repeats the report once the app's verdict (`acted`) is in.
   for (const e of entries) if (e.kind === 'touched') reports.set(e.requestId, e.touched)
-  if (reports.size === 0) return steps
+  // One landing per gesture: the relay keeps the first (#1214).
+  for (const e of entries) if (e.kind === 'landed' && !landings.has(e.requestId)) landings.set(e.requestId, e.landed)
+  if (reports.size === 0 && landings.size === 0) return steps
   return steps.map((s) => {
     if (!TOUCH_KINDS.has(s.kind)) return s
     const end = s.messages.find((m) => m.msg.type === 'input:touch:end')?.msg
-    const touched = end && 'requestId' in end && end.requestId ? reports.get(end.requestId) : undefined
-    if (!touched) return s
-    const stopped = s.kind === 'tap' && touched.moving && s.outcome !== 'refused'
-    return { ...s, touched, ...(stopped ? { dropped: 'stopped-scroll' as const } : {}) }
+    const id = end && 'requestId' in end && end.requestId ? end.requestId : undefined
+    const touched = id ? reports.get(id) : undefined
+    const landed = id ? landings.get(id) : undefined
+    if (!touched && !landed) return s
+    const stopped = s.kind === 'tap' && touched?.moving === true && s.outcome !== 'refused'
+    return { ...s, ...(touched ? { touched } : {}), ...(landed ? { landed } : {}), ...(stopped ? { dropped: 'stopped-scroll' as const } : {}) }
   })
 }
 
@@ -339,26 +356,86 @@ function union(a: KeyboardRect, b: KeyboardRect): KeyboardRect {
  *
  * Home is also asked of the first read taken after the step: a read before it can be stale, taken just after the icon
  * tap while the app was still coming up, and a person quick to tap in the app would have that tap read as the home
- * screen's and left out. A step home before and the app after is not known, which stops the default range there.
+ * screen's and left out. A step home before and the app after is not known, which stops the default range there —
+ * unless it is the icon's tap by the app's own reports (`openedTheApp`).
  */
 function withHome(steps: RawStep[], entries: readonly CaptureEntry[]): RawStep[] {
   const reads = entries.flatMap((e) => (e.kind === 'keyboard' ? [e] : [])).sort((a, b) => a.at - b.at)
-  if (reads.length === 0) return steps
+  if (reads.length === 0 && !steps.some((s) => 'landed' in s && s.landed)) return steps
   let i = 0
-  let lastRead: (typeof reads)[number] | undefined
   let previousEnd = -Infinity
-  return steps.map((s) => {
-    while (i < reads.length && reads[i]!.at <= s.at) lastRead = reads[i++]
+  // The step before stayed on the home screen: not a tap, placed there, and the first read asked after it ended, and
+  // before the next step began, says home too — a page turned. Answered late is fine (the measured case's was, 18 ms
+  // after the tap lifted); asked late is not: a read after a later trip home would vouch for the icon's tap. Never a
+  // tap: an app takes a moment to come up, so the read right after the icon's tap still says home, and the tap after it
+  // could be a permission alert's Allow (CodeRabbit on #1225, twice). A folder opened by a tap leaves its icon's tap
+  // unknown, as before this rule: the range warns, and the person moves the start.
+  let stayedHome = false
+  return steps.map((s, n) => {
+    const placed = place(s, n)
+    const nextAt = steps[n + 1]?.at ?? Infinity
+    stayedHome = placed.onHome === true && s.kind !== 'tap'
+      && reads.find((r) => r.requestedAt >= s.endAt && r.requestedAt < nextAt)?.keyboard.onHome === true
+    return placed
+  })
+
+  function place(s: RawStep, n: number): RawStep {
     const sinceLast = previousEnd
     previousEnd = s.endAt
+    // The agent saw where it went down (#1214): settled, whatever the reads around it say. A system surface or another
+    // app is neither the home screen nor the app, so `onHome` is left to the reads there — Match counts a step placed
+    // off the home screen as one taken in the app (`stepsBeforeRange`), and the range reads the landing itself.
+    const landed = 'landed' in s ? s.landed : undefined
+    if (landedHome(landed)) return { ...s, onHome: true }
+    if (landed?.on === 'app' || landed?.on === 'alert') return { ...s, onHome: false }
+    // A report says this touch went down in the app, whatever a read trailing the icon's tap says. No touch on the home
+    // screen is reported: iOS's observer runs only in the app under test, and Android's agent reports only a touch whose
+    // topmost window is that app's.
+    if ('touched' in s && s.touched) return { ...s, onHome: false }
     // A read asked for before the step ahead ended, and answered after it, is about the screen that step left: the icon
-    // tap's would place the first tap in the app on the home screen.
+    // tap's would place the first tap in the app on the home screen. A touch changes what is in front only once it lifts
+    // (an icon opens its app, a swipe up goes home), so a read answered before it lifted still tells where it began: a
+    // read takes about half a second, and a person turning home-screen pages faster than that left a swipe with none
+    // answered before it began (iOS 26.5). Still one asked before it began: that is the read the measured case had, and
+    // a later one is asked about a screen the touch is already on. A button acts as it goes down, so for one only a read
+    // before it counts. What this cannot tell: a swipe home made within a read of opening the app reads as made on the
+    // home screen.
+    const until = TOUCH_KINDS.has(s.kind) ? s.endAt : s.at
+    // Reads are asked one at a time, so in answer order they are in asking order too.
+    while (i < reads.length && reads[i]!.at <= until) i++
+    let k = i - 1
+    while (k >= 0 && reads[k]!.requestedAt > s.at) k--
+    const lastRead = k >= 0 ? reads[k] : undefined
     const last = lastRead && lastRead.requestedAt >= sinceLast ? lastRead.keyboard.onHome : undefined
-    if (last === undefined) return s
+    // No read placed it — the person moved faster than the reads, one before it asked during the step ahead and the
+    // next answered just after it lifted (#1224, iOS 26.5) — yet the step before stayed home: the app's first report
+    // still says whether this tap is the one that opened it, on the same evidence as below. Not after a step that left
+    // home: a permission alert's Allow, tapped as the app came up, sits right before the app's first touch as well
+    // (pre-PR review), and the replay would launch into an alert nobody taps.
+    if (last === undefined) return stayedHome && openedTheApp(steps, n) ? { ...s, onHome: true } : s
     const after = last ? reads.find((r) => r.requestedAt >= s.endAt)?.keyboard.onHome : undefined
-    if (last && after === false) return s
+    if (last && after === false) return openedTheApp(steps, n) ? { ...s, onHome: true } : s
     return { ...s, onHome: last }
-  })
+  }
+}
+
+/**
+ * Whether the step at `n`, home before it and the app after it, is the tap that opened the app from its icon: a tap no
+ * app reported, followed straight by a touch the app reports as the first in its process (`seq` 1).
+ * A missing report alone cannot say it: an app just started may report its first tap too late to be paired, and that
+ * tap looks the same (design review). Anything else stays unknown, which stops the default range's skip there.
+ *
+ * It need not be the icon: a widget, a Spotlight result or a notification of the app opens it the same way, and the
+ * replay's own launch stands for each. Another app's icon would open that app, and coming back takes a touch of its own,
+ * so the next step would not be the app's first. What this cannot tell: another app opening this one by a link with no
+ * touch between, whose screen the replay's plain launch may not reach.
+ */
+function openedTheApp(steps: readonly RawStep[], n: number): boolean {
+  const s = steps[n]!
+  if (s.kind !== 'tap' || s.touched) return false
+  // The very next step: a launch, a link or a button between them would be what opened the app, not this tap.
+  const next = steps[n + 1]
+  return next !== undefined && 'touched' in next && next.touched?.seq === 1
 }
 
 /** A touch as the keyboard reads around it judge it: a key, the action key, the app, or not known. */
@@ -430,8 +507,7 @@ function withFieldValues(steps: RawStep[], entries: readonly CaptureEntry[]): Ra
       continue
     }
     const fieldRead = focus.reason === 'secure' || focus.field?.secure ? 'secure' : 'unread'
-    // A password typed on the soft keyboard, even in part: one secret step whose value the person gives. Left as keys,
-    // the flow had no password step at all (#1140).
+    // A secure-field value typed on the soft keyboard, even in part: the person supplies it before Match (#1140).
     if (fieldRead === 'secure' && group.some((s) => s.kind === 'keyboardKey')) {
       const messages = group.flatMap((s) => s.messages)
       out.push({
@@ -448,13 +524,13 @@ function withFieldValues(steps: RawStep[], entries: readonly CaptureEntry[]): Ra
 }
 
 /**
- * A password field typed into more than once, on the soft keyboard at least once: one secret step, where the typing
+ * A password field typed into more than once, on the soft keyboard at least once: one text step, where the typing
  * ended, whose value the person gives (#1140). No read can say what the field holds, so earlier typing may have been
  * deleted (on the soft keyboard, measured: typed, deleted, typed again on the computer's keyboard) or kept; replayed one
  * after another, the asked value and the later keys were typed together. A tap between them is kept: it is how the
  * person went back to the field. The value starts from the computer's keys typed after the last soft-keyboard run.
  */
-function oneAskedSecret(steps: RawStep[]): RawStep[] {
+function oneAskedValue(steps: RawStep[]): RawStep[] {
   const out: RawStep[] = []
   for (let i = 0; i < steps.length;) {
     const first = steps[i]!
@@ -512,7 +588,7 @@ function worst(a: Outcome, b: Outcome): Outcome {
 const distance = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1])
 
 /** `thumbnailKey`: the first requestId among a step's messages, which is what the dashboard keyed its picture by
- *  (`oneAskedSecret` takes its last typing's instead). */
+ *  (`oneAskedValue` takes its last typing's instead). */
 function thumbnailKeyOf(messages: TimedMessage[]): { thumbnailKey?: string } {
   for (const m of messages) if ('requestId' in m.msg && m.msg.requestId) return { thumbnailKey: m.msg.requestId }
   return {}
