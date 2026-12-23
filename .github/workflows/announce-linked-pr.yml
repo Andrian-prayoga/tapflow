@@ -11,25 +11,6 @@
 name: Announce linked PR
 
 on:
-  # **`pull_request_target`, and the checkout is deliberately absent.**
-  #
-  # Every contributor PR here comes from a fork, and a fork's `pull_request` run gets a read-only
-  # token — it cannot comment, which is the whole job. `pull_request_target` runs with the base
-  # repository's permissions instead. That is only safe while no PR code is fetched or executed, so
-  # nothing below checks anything out: it reads the event payload and calls the API.
-  #
-  # `edited` is here because the closing keyword is often added after opening. It also fires on a
-  # title change, which is why the idempotency marker below is not optional.
-  pull_request_target:
-    types: [opened, reopened, edited]
-
-  # **The event-driven half cannot reach a pull request that is already open.** A
-  # `pull_request_target` workflow only takes effect once it is on the default branch, and it fires
-  # on events rather than on state — so every issue that already had a PR against it when this landed
-  # stays silent until that PR happens to be edited. Three of them were in exactly that position on
-  # the day this was written. Running it by hand walks the open list through the same code, which
-  # matters more than the convenience: a backfill written separately would be a second implementation
-  # of the marker, and the two would disagree the first time one changed.
   workflow_dispatch:
 
 permissions:
